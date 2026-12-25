@@ -1,0 +1,86 @@
+package dev.retro.clock;
+
+import android.content.Context;
+import android.graphics.*;
+import android.text.*;
+import android.view.View;
+import java.time.LocalTime;
+import java.util.Locale;
+
+final class Dial extends View {
+    private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private static final int INK=0xffdeffdb;
+    private static final int[] MASK={63,6,91,79,102,109,125,7,127,111};
+    private final Path bar=new Path();
+    String label="等待应用";
+    boolean details;
+    long elapsed,total,count,longest;
+    int share,opacity=76;
+
+    Dial(Context c) {
+        super(c);
+        bar.moveTo(0,0); bar.lineTo(1.6f,-1.45f); bar.lineTo(10.4f,-1.45f);
+        bar.lineTo(12,0); bar.lineTo(10.4f,1.45f); bar.lineTo(1.6f,1.45f); bar.close();
+        p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
+    }
+    private void box(Canvas c,float x,float y,float r,float b,float radius,int color){
+        p.setColor(color); c.drawRoundRect(x,y,r,b,radius,radius,p);
+    }
+    private void text(Canvas c,String s,float x,float y,float size,int color){
+        p.setTextSize(size); p.setColor(color); c.drawText(s,x,y,p);
+    }
+    private void digit(Canvas c,int d){
+        for(int i=0;i<7;i++){
+            c.save();
+            switch(i){
+                case 1: c.translate(13,1); c.rotate(90); break;
+                case 2: c.translate(13,15); c.rotate(90); break;
+                case 3: c.translate(0,28); break;
+                case 4: c.translate(-1,15); c.rotate(90); break;
+                case 5: c.translate(-1,1); c.rotate(90); break;
+                case 6: c.translate(0,14); break;
+            }
+            p.setColor((MASK[d]&(1<<i))!=0?INK:0x12deffdb); c.drawPath(bar,p); c.restore();
+        }
+    }
+    private void digits(Canvas c,long sec,float x,float y,float scale){
+        c.save(); c.translate(x,y); c.scale(scale,scale); c.skew(-.055f,0);
+        long divisor=36000;
+        for(int i=0;i<6;i++){
+            digit(c,(int)(sec/divisor%10)); c.translate(21,0);
+            if(i==1||i==3){
+                p.setColor(INK); c.drawCircle(1,8,1.9f,p); c.drawCircle(1,20,1.9f,p);
+                c.translate(10,0); sec%=divisor; divisor/=6;
+            }else divisor/=10;
+        }
+        c.restore();
+    }
+    @Override protected void onDraw(Canvas c){
+        c.scale(getWidth()/212f,getHeight()/126f);
+        box(c,0,0,212,126,14,(Math.round(opacity*2.55f)<<24)|0x081715);
+        box(c,12,10,17,15,2.5f,0xffffaf6a);
+        p.setTextSize(11);
+        String name=TextUtils.ellipsize(label,p,104,TextUtils.TruncateAt.END).toString();
+        text(c,name,22,17,11,INK);
+        String visits="今日 "+count+" 次";
+        p.setTextSize(10);
+        text(c,visits,199-p.measureText(visits),17,10,0xffffcb96);
+        digits(c,LocalTime.now().toSecondOfDay(),24,28,1.2f);
+        box(c,13,71,199,72,0,0x50deffdb);
+        if(details){
+            text(c,"今日最长",13,92,11,INK);
+            digits(c,longest/1000,104,77,.64f);
+            text(c,"用时占比",13,115,11,INK);
+            box(c,76,108,153,112,2,0x40deffdb);
+            if(share>0)box(c,76,108,76+.77f*share,112,2,INK);
+            String percent=share+"%"; p.setTextSize(13);
+            text(c,percent,199-p.measureText(percent),115,13,INK);
+        }else{
+            text(c,"本次使用",13,92,11,INK);
+            digits(c,elapsed/1000,104,77,.64f);
+            text(c,"今日累计",13,115,11,INK);
+            digits(c,total/1000,104,100,.64f);
+        }
+    }
+    static String duration(long ms){return String.format(Locale.ROOT,"%02d:%02d:%02d",ms/3600000,ms/60000%60,ms/1000%60);}
+}
