@@ -1,0 +1,7 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/clock_background"/>
+    <foreground android:drawable="@drawable/watch"/>
+    <monochrome>
+        <inset android:drawable="@drawable/status" android:inset="24.6667%"/>
+    </monochrome>
+</adaptive-icon>
