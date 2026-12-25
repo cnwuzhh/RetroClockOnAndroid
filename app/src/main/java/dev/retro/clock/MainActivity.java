@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
     private Button overlay,usage,start;
     private TextView stats,hint;
     private Dial preview;
+    private Updater updater;
     private static final int ORANGE=0xffff8857, LIGHT=0xfff5f2e9, MUTED=0xffb4bcbc;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     static String name(Context c,String pkg){
@@ -71,7 +72,7 @@ public class MainActivity extends Activity {
         add(slider,-1,dp(40),2);
         hint=line("",13,MUTED,14);hint.setGravity(Gravity.CENTER);
         line("权限设置",16,LIGHT,22);
-        line("允许在其他应用上显示表盘，并通过使用情况访问权限识别当前应用。仅在本机保存当天的计时，不联网。",13,MUTED,6);
+        line("允许在其他应用上显示表盘，并通过使用情况访问权限识别当前应用。计时记录仅保存在本机，联网仅用于检查和下载更新。",13,MUTED,6);
         overlay=button(false,v->settings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
         usage=button(false,v->settings(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         start=button(true,v->{
@@ -83,6 +84,14 @@ public class MainActivity extends Activity {
                 getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},1);
             }else launch();
         });
+        line("版本更新",16,LIGHT,22);
+        Button check=button(false,v->updater.check(true));
+        updater=new Updater(this,check);
+        CheckBox automatic=new CheckBox(this);
+        automatic.setText("打开应用时自动检查更新（每天一次）");
+        automatic.setTextColor(MUTED);automatic.setChecked(updater.enabled());
+        automatic.setOnCheckedChangeListener((v,enabled)->updater.enable(enabled));
+        add(automatic,-1,-2,4);
         line("今日用时",17,LIGHT,26);stats=line("",15,MUTED,10);
         line("仅统计悬浮钟开启期间的前台使用时间。切换应用或锁屏后，本次计时重新开始。次数按今日使用段统计，跨午夜分段。升级前仅保留原有时长。",12,MUTED,15);
     }
@@ -115,6 +124,6 @@ public class MainActivity extends Activity {
         stats.setText(keys.isEmpty()?"尚无记录，开启悬浮钟后开始统计。":s.toString());
         h.removeCallbacksAndMessages(null);h.postDelayed(this::refresh,1000);
     }
-    @Override protected void onResume(){super.onResume();refresh();}
-    @Override protected void onPause(){h.removeCallbacksAndMessages(null);super.onPause();}
+    @Override protected void onResume(){super.onResume();refresh();updater.resume();}
+    @Override protected void onPause(){updater.pause();h.removeCallbacksAndMessages(null);super.onPause();}
 }
