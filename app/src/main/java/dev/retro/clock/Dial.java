@@ -15,10 +15,20 @@ final class Dial extends View {
     String label="等待应用";
     boolean details;
     long elapsed,total,count,longest;
-    int share,opacity=76;
+    int share;
+    static final float WINDOW_ALPHA=.90f;
+    static final int DEFAULT_TRANSPARENCY=55;
+    int transparency=DEFAULT_TRANSPARENCY;
+
+    // Compensate for the window alpha so the slider describes the final background.
+    private int backgroundColor(){
+        int alpha=Math.round((100-transparency)*255f/(100*WINDOW_ALPHA));
+        return (Math.max(0,Math.min(255,alpha))<<24)|0x081715;
+    }
 
     Dial(Context c) {
         super(c);
+        setBackgroundColor(Color.TRANSPARENT);
         bar.moveTo(0,0); bar.lineTo(1.6f,-1.45f); bar.lineTo(10.4f,-1.45f);
         bar.lineTo(12,0); bar.lineTo(10.4f,1.45f); bar.lineTo(1.6f,1.45f); bar.close();
         p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
@@ -57,7 +67,7 @@ final class Dial extends View {
     }
     @Override protected void onDraw(Canvas c){
         c.scale(getWidth()/212f,getHeight()/126f);
-        box(c,0,0,212,126,14,(Math.round(opacity*2.55f)<<24)|0x081715);
+        box(c,0,0,212,126,14,backgroundColor());
         box(c,12,10,17,15,2.5f,0xffffaf6a);
         p.setTextSize(11);
         String name=TextUtils.ellipsize(label,p,104,TextUtils.TruncateAt.END).toString();

@@ -62,6 +62,7 @@ public class ClockService extends Service {
         dial=new Dial(this); dial.details=ui.getBoolean("details",false);
         params=new WindowManager.LayoutParams(dp(212),dp(126),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+        params.alpha=Dial.WINDOW_ALPHA;
         params.gravity=Gravity.TOP|Gravity.LEFT; params.x=ui.getInt("x",dp(12)); params.y=ui.getInt("y",dp(72));
         clamp(); gestures(); wm.addView(dial,params); attached=true; running=true;
         IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
@@ -141,7 +142,7 @@ public class ClockService extends Service {
         edit.apply(); lastSave=SystemClock.elapsedRealtime();
     }
     private void display(){
-        dial.opacity=ui.getInt("opacity",76);
+        dial.transparency=ui.getInt("transparency",Dial.DEFAULT_TRANSPARENCY);
         dial.elapsed=meter.session;
         dial.total=meter.total();
         dial.count=meter.counts.getOrDefault(meter.app,0L);

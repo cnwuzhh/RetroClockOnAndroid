@@ -43,20 +43,27 @@ public class MainActivity extends Activity {
         scroll.addView(page);setContentView(scroll);
         line("T I C K   /   0 2     •     DIGITAL",12,ORANGE,0);
         line("刻度悬浮钟",28,LIGHT,5).setTypeface(Typeface.DEFAULT_BOLD);
-        preview=new Dial(this);preview.label="表盘预览";add(preview,dp(265),dp(158),20);
+        preview=new Dial(this);preview.label="表盘预览";
+        FrameLayout sample=new FrameLayout(this);
+        GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xffa1c6df,0xffbf8862,0xff375672,0xff142e41});
+        backdrop.setCornerRadius(dp(14)); sample.setBackground(backdrop);
+        preview.setAlpha(Dial.WINDOW_ALPHA);
+        sample.addView(preview,new FrameLayout.LayoutParams(dp(265),dp(158),Gravity.CENTER));
+        add(sample,-1,dp(186),20);
         preview.elapsed=1396000; preview.total=4962000; preview.count=6;
         preview.longest=1845000; preview.share=38;
         preview.setOnClickListener(v->{preview.details=!preview.details;preview.invalidate();});
         SharedPreferences ui=getSharedPreferences("ui",0);
-        preview.opacity=ui.getInt("opacity",76);
-        TextView opacity=line("背景不透明度  "+preview.opacity+"%",14,LIGHT,16);
+        preview.transparency=ui.getInt("transparency",Dial.DEFAULT_TRANSPARENCY);
+        TextView opacity=line("背景透明度  "+preview.transparency+"%",14,LIGHT,16);
         SeekBar slider=new SeekBar(this);
-        slider.setMin(40);slider.setMax(95);slider.setProgress(preview.opacity);
+        slider.setMin(10);slider.setMax(100);slider.setProgress(preview.transparency);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar b,int value,boolean user){
-                preview.opacity=value; preview.invalidate();
-                opacity.setText("背景不透明度  "+value+"%");
-                ui.edit().putInt("opacity",value).apply();
+                preview.transparency=value; preview.invalidate();
+                opacity.setText("背景透明度  "+value+"%");
+                ui.edit().putInt("transparency",value).apply();
             }
             public void onStartTrackingTouch(SeekBar b){}
             public void onStopTrackingTouch(SeekBar b){}
