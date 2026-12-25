@@ -13,7 +13,7 @@ final class Dial extends View {
     private static final int[] MASK={63,6,91,79,102,109,125,7,127,111};
     private final Path bar=new Path();
     String label="等待应用";
-    boolean details;
+    boolean details,seconds=true;
     long elapsed,total,count,longest;
     int share;
     static final float WINDOW_ALPHA=.90f;
@@ -53,12 +53,12 @@ final class Dial extends View {
             p.setColor((MASK[d]&(1<<i))!=0?INK:0x12deffdb); c.drawPath(bar,p); c.restore();
         }
     }
-    private void digits(Canvas c,long sec,float x,float y,float scale){
+    private void digits(Canvas c,long sec,float x,float y,float scale,int length){
         c.save(); c.translate(x,y); c.scale(scale,scale); c.skew(-.055f,0);
         long divisor=36000;
-        for(int i=0;i<6;i++){
+        for(int i=0;i<length;i++){
             digit(c,(int)(sec/divisor%10)); c.translate(21,0);
-            if(i==1||i==3){
+            if(i==1||i==3&&length==6){
                 p.setColor(INK); c.drawCircle(1,8,1.9f,p); c.drawCircle(1,20,1.9f,p);
                 c.translate(10,0); sec%=divisor; divisor/=6;
             }else divisor/=10;
@@ -75,11 +75,11 @@ final class Dial extends View {
         String visits="今日 "+count+" 次";
         p.setTextSize(10);
         text(c,visits,199-p.measureText(visits),17,10,0xffffcb96);
-        digits(c,LocalTime.now().toSecondOfDay(),24,28,1.2f);
+        digits(c,LocalTime.now().toSecondOfDay(),seconds?24:54,28,1.2f,seconds?6:4);
         box(c,13,71,199,72,0,0x50deffdb);
         if(details){
             text(c,"今日最长",13,92,11,INK);
-            digits(c,longest/1000,104,77,.64f);
+            digits(c,longest/1000,104,77,.64f,6);
             text(c,"用时占比",13,115,11,INK);
             box(c,76,108,153,112,2,0x40deffdb);
             if(share>0)box(c,76,108,76+.77f*share,112,2,INK);
@@ -87,9 +87,9 @@ final class Dial extends View {
             text(c,percent,199-p.measureText(percent),115,13,INK);
         }else{
             text(c,"本次使用",13,92,11,INK);
-            digits(c,elapsed/1000,104,77,.64f);
+            digits(c,elapsed/1000,104,77,.64f,6);
             text(c,"今日累计",13,115,11,INK);
-            digits(c,total/1000,104,100,.64f);
+            digits(c,total/1000,104,100,.64f,6);
         }
     }
     static String duration(long ms){return String.format(Locale.ROOT,"%02d:%02d:%02d",ms/3600000,ms/60000%60,ms/1000%60);}

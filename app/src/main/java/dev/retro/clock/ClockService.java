@@ -79,7 +79,7 @@ public class ClockService extends Service {
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c); if(attached)clamp();}
     private void gestures(){
         dial.setOnClickListener(v->{dial.details=!dial.details; ui.edit().putBoolean("details",dial.details).apply(); display();});
-        dial.setOnLongClickListener(v->{startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));return true;});
+        dial.setOnLongClickListener(v->{startActivity(new Intent(this,MainActivity.class).putExtra("clock",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));return true;});
         dial.setOnTouchListener(new View.OnTouchListener(){
             float x,y; int left,up; boolean drag;
             public boolean onTouch(View v,MotionEvent e){
@@ -143,6 +143,8 @@ public class ClockService extends Service {
     }
     private void display(){
         dial.transparency=ui.getInt("transparency",Dial.DEFAULT_TRANSPARENCY);
+        dial.seconds=ui.getBoolean("seconds",true);
+        dial.details=ui.getBoolean("details",false);
         dial.elapsed=meter.session;
         dial.total=meter.total();
         dial.count=meter.counts.getOrDefault(meter.app,0L);
