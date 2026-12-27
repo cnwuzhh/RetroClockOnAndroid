@@ -195,7 +195,13 @@ public class ClockService extends Service {
     private void gestures(){
         dial.setOnClickListener(v->{dial.details=!dial.details; ui.edit().putBoolean("details",dial.details).apply(); display();});
         dial.setOnLongClickListener(v->{quickMenu();return true;});
-        dial.setOnTouchListener(new View.OnTouchListener(){
+        dial.avoid.setOnClickListener(v->{
+            if(stopping||!attached||!ClockRecovery.requested(this))return;
+            policy.pauseMinutes(Dial.QUICK_MINUTES);
+            tick();
+        });
+        // Both targets can drag the overlay. A drag must never trigger either click.
+        View.OnTouchListener move=new View.OnTouchListener(){
             float x,y; int left,up; boolean drag;
             public boolean onTouch(View v,MotionEvent e){
                 float dx=e.getRawX()-x,dy=e.getRawY()-y;
@@ -212,7 +218,9 @@ public class ClockService extends Service {
                 }
                 return false;
             }
-        });
+        };
+        dial.setOnTouchListener(move);
+        dial.avoid.setOnTouchListener(move);
     }
     // Re-read a short overlap for delayed event delivery. A pause for the old activity
     // must not clear a newer activity that has already resumed.

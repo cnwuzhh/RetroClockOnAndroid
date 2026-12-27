@@ -171,4 +171,37 @@ public class ClockServiceTest {
         dialog.getListView().performItemClick(null,0,0);shadowOf(Looper.getMainLooper()).idle();
         assertFalse(dialog.isShowing());assertNull(dial(s).getParent());assertTrue(new OverlayPolicy(app).pause()>0);
     }
+
+    private void touch(Dial d,int action,float x,float y){
+        long now=SystemClock.uptimeMillis();
+        android.view.MotionEvent event=android.view.MotionEvent.obtain(now,now,action,x,y,0);
+        try{assertTrue(d.dispatchTouchEvent(event));}finally{event.recycle();}
+    }
+    @Test public void quickButtonTenMinutesKeepsServiceAndAvoidance(){
+        ClockService s=create();s.onStartCommand(new Intent(),0,1);
+        OverlayPolicy policy=new OverlayPolicy(app);
+        Dial d=dial(s);shadowOf(Looper.getMainLooper()).idle();
+        float density=app.getResources().getDisplayMetrics().density;
+        int w=Math.round(212*density),h=Math.round(126*density);
+        d.measure(android.view.View.MeasureSpec.makeMeasureSpec(w,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(h,android.view.View.MeasureSpec.EXACTLY));
+        d.layout(0,0,w,h);
+        float x=183*density,y=99*density;
+        touch(d,0,x,y);touch(d,2,x-36*density,y);touch(d,1,x-36*density,y);
+        shadowOf(Looper.getMainLooper()).idle();assertEquals(0,policy.pause());assertFalse(d.details);
+        touch(d,0,x,y);touch(d,1,x,y);shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(policy.pause()>0);assertTrue(ClockService.running);assertNull(d.getParent());
+        long deadline=app.getSharedPreferences("clock_state",0).getLong("pauseElapsed",0);
+        long remaining=deadline-SystemClock.elapsedRealtime();
+        assertEquals(600000L,remaining,100L);
+        foreground(s,"reader");SystemClock.sleep(remaining-1000);foreground(s,"reader");
+        assertNull(d.getParent());assertTrue(policy.pause()>0);
+        Meter m=ReflectionHelpers.getField(s,"meter");assertTrue(m.total()>=remaining-1000);
+        SystemClock.sleep(1000);foreground(s,"reader");assertNotNull(d.getParent());assertEquals(0,policy.pause());
+        d.performClick();assertTrue(d.details);d.avoid.performClick();assertNull(d.getParent());
+        policy.prefs.edit().putStringSet(OverlayPolicy.PACKAGES,java.util.Collections.singleton("listed")).apply();
+        SystemClock.sleep(600000);foreground(s,"listed");assertEquals(0,policy.pause());assertNull(d.getParent());
+        foreground(s,"reader");assertNotNull(d.getParent());assertTrue(d.details);
+        d.avoid.performClick();s.onStartCommand(new Intent(ClockService.SHOW),0,2);
+        foreground(s,"reader");assertEquals(0,policy.pause());assertNotNull(d.getParent());
+    }
 }

@@ -242,6 +242,8 @@ public class MainActivity extends Activity {
         preview.elapsed=1396000;preview.total=5160000;preview.count=12;preview.longest=1920000;preview.share=42;
         preview.transparency=prefs.getInt("transparency",Dial.DEFAULT_TRANSPARENCY);
         preview.details=prefs.getBoolean("details",false);preview.seconds=prefs.getBoolean("seconds",true);
+        preview.avoid.setContentDescription("预览：避让 10 分钟");
+        preview.avoid.setOnClickListener(v->Toast.makeText(this,"预览模式：在实际悬浮钟上轻触可避让 10 分钟",Toast.LENGTH_SHORT).show());
         preview.setOnClickListener(v->mode(!preview.details));preview.setContentDescription("切换表盘预览");
         FrameLayout sample=new FrameLayout(this);
         GradientDrawable backdrop=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -270,7 +272,7 @@ public class MainActivity extends Activity {
         toggle(group,"显示时钟秒数",preview.seconds,(button,on)->{
             prefs.edit().putBoolean("seconds",on).apply();preview.seconds=on;preview.invalidate();
         });
-        note("拖动移位，轻触切换计时与统计，长按打开暂停菜单。预览使用示例数据。");
+        note("轻触悬浮表盘右下角可避让 10 分钟，期间继续计时。拖动移位，轻触其他区域切换统计，长按打开菜单。预览使用示例数据。");
         group=u.card(page,10);
         if(wasRunning)pauseRow(group);
         avoidanceRow(group);

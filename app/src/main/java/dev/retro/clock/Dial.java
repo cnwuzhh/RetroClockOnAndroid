@@ -3,11 +3,20 @@ package dev.retro.clock;
 import android.content.Context;
 import android.graphics.*;
 import android.text.*;
-import android.view.View;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import java.time.LocalTime;
 import java.util.Locale;
 
-final class Dial extends View {
+final class Dial extends FrameLayout {
+    static final int QUICK_MINUTES=10;
+    final Button avoid;
     private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private static final int INK=0xffdeffdb;
     private static final int[] MASK={63,6,91,79,102,109,125,7,127,111};
@@ -28,7 +37,23 @@ final class Dial extends View {
 
     Dial(Context c) {
         super(c);
-        setBackgroundColor(Color.TRANSPARENT);
+        setWillNotDraw(false);
+        float density=getResources().getDisplayMetrics().density;
+        avoid=new Button(c);
+        avoid.setText("避让\n"+QUICK_MINUTES+"分");
+        avoid.setContentDescription("暂停显示 "+QUICK_MINUTES+" 分钟，继续计时");
+        avoid.setAllCaps(false);avoid.setStateListAnimator(null);
+        avoid.setTypeface(Typeface.DEFAULT_BOLD);avoid.setGravity(Gravity.CENTER);
+        avoid.setTextSize(TypedValue.COMPLEX_UNIT_DIP,11);avoid.setTextColor(0xffffda9e);
+        avoid.setIncludeFontPadding(false);avoid.setPadding(0,0,0,0);
+        GradientDrawable face=new GradientDrawable();face.setColor(0xe529322f);
+        face.setStroke(Math.max(1,Math.round(density)),0xb3ffcb85);face.setCornerRadius(10*density);
+        avoid.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66ffdd99),
+                new InsetDrawable(face,Math.round(3*density)),null));
+        int size=Math.round(48*density);
+        FrameLayout.LayoutParams button=new FrameLayout.LayoutParams(size,size,Gravity.BOTTOM|Gravity.RIGHT);
+        button.rightMargin=Math.round(5*density);button.bottomMargin=Math.round(3*density);
+        addView(avoid,button);
         bar.moveTo(0,0); bar.lineTo(1.6f,-1.45f); bar.lineTo(10.4f,-1.45f);
         bar.lineTo(12,0); bar.lineTo(10.4f,1.45f); bar.lineTo(1.6f,1.45f); bar.close();
         p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
@@ -66,6 +91,7 @@ final class Dial extends View {
         c.restore();
     }
     @Override protected void onDraw(Canvas c){
+        c.save();
         c.scale(getWidth()/212f,getHeight()/126f);
         box(c,0,0,212,126,14,backgroundColor());
         box(c,12,10,17,15,2.5f,0xffffaf6a);
@@ -78,19 +104,20 @@ final class Dial extends View {
         digits(c,LocalTime.now().toSecondOfDay(),seconds?24:54,28,1.2f,seconds?6:4);
         box(c,13,71,199,72,0,0x50deffdb);
         if(details){
-            text(c,"今日最长",13,92,11,INK);
-            digits(c,longest/1000,104,77,.64f,6);
-            text(c,"用时占比",13,115,11,INK);
-            box(c,76,108,153,112,2,0x40deffdb);
-            if(share>0)box(c,76,108,76+.77f*share,112,2,INK);
+            text(c,"最长",13,92,11,INK);
+            digits(c,longest/1000,57,77,.67f,6);
+            text(c,"占比",13,115,11,INK);
+            box(c,52,108,111,112,2,0x40deffdb);
+            if(share>0)box(c,52,108,52+.59f*share,112,2,INK);
             String percent=share+"%"; p.setTextSize(13);
-            text(c,percent,199-p.measureText(percent),115,13,INK);
+            text(c,percent,155-p.measureText(percent),115,13,INK);
         }else{
-            text(c,"本次使用",13,92,11,INK);
-            digits(c,elapsed/1000,104,77,.64f,6);
-            text(c,"今日累计",13,115,11,INK);
-            digits(c,total/1000,104,100,.64f,6);
+            text(c,"本次",13,92,11,INK);
+            digits(c,elapsed/1000,57,77,.67f,6);
+            text(c,"今日",13,115,11,INK);
+            digits(c,total/1000,57,100,.67f,6);
         }
+        c.restore();
     }
     static String duration(long ms){return String.format(Locale.ROOT,"%02d:%02d:%02d",ms/3600000,ms/60000%60,ms/1000%60);}
 }

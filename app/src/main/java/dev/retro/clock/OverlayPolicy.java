@@ -27,10 +27,14 @@ final class OverlayPolicy {
     }
     void choose(int index){
         if(index<0||index>=CHOICES.length)throw new IllegalArgumentException("pause");
-        long value=index<3?System.currentTimeMillis()+MINUTES[index]*60000L:index==3?UNLOCK:MANUAL;
-        SharedPreferences.Editor edit=state.edit().putLong(PAUSE,value);
-        if(value>0)edit.putLong("pauseElapsed",SystemClock.elapsedRealtime()+MINUTES[index]*60000L).putInt("pauseBoot",boot);
-        edit.apply();
+        if(index<MINUTES.length)pauseMinutes(MINUTES[index]);
+        else state.edit().putLong(PAUSE,index==MINUTES.length?UNLOCK:MANUAL).apply();
+    }
+    void pauseMinutes(int minutes){
+        long duration=minutes*60000L;
+        state.edit().putLong(PAUSE,System.currentTimeMillis()+duration)
+                .putLong("pauseElapsed",SystemClock.elapsedRealtime()+duration)
+                .putInt("pauseBoot",boot).apply();
     }
     void resume(){state.edit().remove(PAUSE).apply();}
     void unlocked(){if(state.getLong(PAUSE,0)==UNLOCK)resume();}
