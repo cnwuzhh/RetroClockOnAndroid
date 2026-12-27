@@ -12,6 +12,8 @@ import org.robolectric.android.controller.ServiceController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowSettings;
 import static org.junit.Assert.*;
+import org.robolectric.util.ReflectionHelpers;
+import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
@@ -107,5 +109,66 @@ public class ClockServiceTest {
         assertEquals(ClockRecovery.RESTORE,shadowOf(app).getNextStartedService().getAction());
         ClockRecovery.stopped(app);receiver.onReceive(app,boot);
         assertNull(shadowOf(app).getNextStartedService());
+    }
+
+    private void foreground(ClockService s,String appName){
+        ReflectionHelpers.callInstanceMethod(s,"applyForeground",from(String.class,appName));
+    }
+    private Dial dial(ClockService s){return ReflectionHelpers.getField(s,"dial");}
+    @Test public void manualPauseActuallyRemovesWindowAcrossRestart(){
+        ClockService s=create();s.onStartCommand(new Intent(),0,1);
+        assertNotNull(dial(s).getParent());
+        Notification n=shadowOf(s).getLastForegroundNotification();
+        assertEquals("暂停显示",n.actions[0].title.toString());assertEquals("完全停止",n.actions[1].title.toString());
+        s.onStartCommand(new Intent(ClockService.HIDE),0,2);
+        assertNull(dial(s).getParent());assertTrue(ClockService.running);
+        foreground(s,"app.reader");assertNull(dial(s).getParent());
+        Meter meter=ReflectionHelpers.getField(s,"meter");assertEquals("app.reader",meter.app);
+        assertEquals(OverlayPolicy.MANUAL,new OverlayPolicy(app).pause());
+        controller.destroy();s=create();s.onStartCommand(null,0,3);
+        assertNull(dial(s).getParent());assertTrue(ClockService.running);
+        assertEquals("恢复显示",shadowOf(s).getLastForegroundNotification().actions[0].title.toString());
+        s.onStartCommand(new Intent(ClockService.SHOW),0,4);assertNotNull(dial(s).getParent());
+        s.onStartCommand(new Intent(ClockService.HIDE),0,5);s.onStartCommand(new Intent("stop"),0,6);
+        assertEquals(0,new OverlayPolicy(app).pause());assertFalse(ClockRecovery.requested(app));
+        controller.destroy();s=create();assertEquals(Service.START_NOT_STICKY,s.onStartCommand(new Intent(ClockService.SHOW),0,7));
+        assertFalse(ClockService.running);
+    }
+    @Test public void avoidanceSurvivesManualResumeAndSwitchGaps(){
+        OverlayPolicy policy=new OverlayPolicy(app);
+        policy.prefs.edit().putStringSet(OverlayPolicy.PACKAGES,java.util.Collections.singleton("app.pay")).apply();
+        ClockService s=create();s.onStartCommand(new Intent(),0,1);
+        Meter meter=ReflectionHelpers.getField(s,"meter");
+        foreground(s,"app.other");assertNotNull(dial(s).getParent());
+        foreground(s,"app.pay");assertNull(dial(s).getParent());assertEquals("app.pay",meter.app);
+        policy.choose(4);foreground(s,"app.other");assertNull(dial(s).getParent());
+        policy.resume();foreground(s,"app.pay");assertNull(dial(s).getParent());
+        policy.prefs.edit().putBoolean(OverlayPolicy.COUNT,false).apply();
+        foreground(s,"app.pay");assertNull(meter.app);
+        foreground(s,null);assertNull(dial(s).getParent());
+        foreground(s,"app.other");assertNotNull(dial(s).getParent());assertEquals("app.other",meter.app);
+        policy.prefs.edit().putBoolean(OverlayPolicy.AUTO,false).apply();
+        foreground(s,"app.pay");assertNotNull(dial(s).getParent());assertEquals("app.pay",meter.app);
+    }
+    @Test public void timedAndUnlockPause(){
+        ClockService s=create();s.onStartCommand(new Intent(),0,1);OverlayPolicy policy=new OverlayPolicy(app);
+        for(int i=0;i<3;i++){
+            policy.choose(i);long duration=OverlayPolicy.MINUTES[i]*60000L;
+            SystemClock.sleep(duration-1000);foreground(s,"reader");assertNull(dial(s).getParent());
+            SystemClock.sleep(1001);foreground(s,"reader");assertNotNull(dial(s).getParent());
+        }
+        policy.choose(3);foreground(s,"reader");assertNull(dial(s).getParent());
+        app.sendBroadcast(new Intent(Intent.ACTION_SCREEN_ON));shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(OverlayPolicy.UNLOCK,policy.pause());
+        app.sendBroadcast(new Intent(Intent.ACTION_USER_PRESENT));shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0,policy.pause());assertNotNull(dial(s).getParent());
+        policy.choose(4);policy.unlocked();assertEquals(OverlayPolicy.MANUAL,policy.pause());
+    }
+    @Test public void longPressOffersQuickPause(){
+        ClockService s=create();s.onStartCommand(new Intent(),0,1);
+        assertTrue(dial(s).performLongClick());
+        AlertDialog dialog=ReflectionHelpers.getField(s,"menu");assertNotNull(dialog);assertTrue(dialog.isShowing());
+        dialog.getListView().performItemClick(null,0,0);shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(dialog.isShowing());assertNull(dial(s).getParent());assertTrue(new OverlayPolicy(app).pause()>0);
     }
 }

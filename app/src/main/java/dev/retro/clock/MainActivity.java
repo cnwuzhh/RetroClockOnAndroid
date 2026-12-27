@@ -26,7 +26,9 @@ public class MainActivity extends Activity {
     private Ui u;
     private int tab;
     private String selected;
-    private boolean byCount,wasRunning,health;
+    private boolean byCount,wasRunning,health,avoidance;
+    private OverlayPolicy overlay;
+    private long lastPause;
     private TextView uptime;
     private Dashboard model;
     private Map<String,?> snapshot;
@@ -44,11 +46,12 @@ public class MainActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        overlay=new OverlayPolicy(this);
         prefs=getSharedPreferences("ui",0);usage=getSharedPreferences("usage",0);
         try { ClockRecovery.respectSystemStop(this); }
         catch(RuntimeException e){android.util.Log.w("Clock","Exit history unavailable",e);}
         setTheme(night()?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
-        if(state!=null){health=state.getBoolean("health");tab=state.getInt("tab");selected=state.getString("selected");byCount=state.getBoolean("byCount");}
+        if(state!=null){avoidance=state.getBoolean("avoidance");health=state.getBoolean("health");tab=state.getInt("tab");selected=state.getString("selected");byCount=state.getBoolean("byCount");}
         else if(getIntent().getBooleanExtra("clock",false))tab=1;
         check=new Button(this);check.setAllCaps(false);check.setOnClickListener(v->updater.check(true));
         updater=new Updater(this,check);
@@ -63,22 +66,22 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     @Override protected void onSaveInstanceState(Bundle b){
-        b.putBoolean("health",health);b.putInt("tab",tab);b.putBoolean("byCount",byCount);b.putString("selected",selected);super.onSaveInstanceState(b);
+        b.putBoolean("avoidance",avoidance);b.putBoolean("health",health);b.putInt("tab",tab);b.putBoolean("byCount",byCount);b.putString("selected",selected);super.onSaveInstanceState(b);
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("clock",false))go(1);
     }
-    @Override public void onBackPressed(){if(health)go(tab);else if(selected!=null||tab!=0)go(0);else super.onBackPressed();}
+    @Override public void onBackPressed(){if(health||avoidance)go(tab);else if(selected!=null||tab!=0)go(0);else super.onBackPressed();}
     @Override protected void onResume(){super.onResume();render(false);updater.resume();handler.postDelayed(this::tick,1000);}
     @Override protected void onPause(){handler.removeCallbacksAndMessages(null);updater.pause();super.onPause();}
     private void tick(){
         if(preview!=null)preview.invalidate();
         if(uptime!=null&&ClockService.running)uptime.setText(ClockService.uptime());
-        if(wasRunning!=ClockService.running || !model.meter.day.equals(ClockService.today()) ||
+        if(lastPause!=overlay.pause() || wasRunning!=ClockService.running || !model.meter.day.equals(ClockService.today()) ||
                 (tab==0 && !snapshot.equals(usage.getAll())))render(false);
         handler.postDelayed(this::tick,1000);
     }
-    private void go(int destination){health=false;tab=destination;selected=null;render(true);}
+    private void go(int destination){health=false;avoidance=false;tab=destination;selected=null;render(true);}
     private void theme(int mode){prefs.edit().putInt("theme",mode).apply();render(false);}
     private void render(boolean reset){
         int y=reset?0:scroll.getScrollY();
@@ -86,13 +89,14 @@ public class MainActivity extends Activity {
         Window w=getWindow();w.setStatusBarColor(u.bg);w.setNavigationBarColor(u.bg);
         w.getDecorView().setSystemUiVisibility(u.dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         root.setBackgroundColor(u.bg);
-        int side=health?Math.max(21,(getResources().getConfiguration().screenWidthDp-620)/2):21;
+        int side=(health||avoidance)?Math.max(21,(getResources().getConfiguration().screenWidthDp-620)/2):21;
         page.setPadding(u.dp(side),u.dp(6),u.dp(side),u.dp(16));
         if(check.getParent()!=null)((ViewGroup)check.getParent()).removeView(check);
         page.removeAllViews();nav.removeAllViews();preview=null;uptime=null;
+        lastPause=overlay.pause();
         snapshot=usage.getAll();model=new Dashboard(ClockService.today(),snapshot);wasRunning=ClockService.running;
         if(selected!=null&&!model.apps.contains(selected))selected=null;
-        if(health)healthPage();else if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else home();
+        if(avoidance)avoidancePage();else if(health)healthPage();else if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else home();
         String[] tabs={"统计","悬浮钟","设置"};int[] icons={R.drawable.stats,R.drawable.display,R.drawable.sliders};
         GradientDrawable edge=u.round(u.line,0);nav.setBackground(edge);nav.setPadding(0,1,0,0);
         for(int i=0;i<3;i++){
@@ -108,7 +112,7 @@ public class MainActivity extends Activity {
         LinearLayout r=u.row(56);u.fill(r,u.text(value,25,u.ink,true));u.put(page,r,0);return r;
     }
     private TextView state(){
-        TextView t=u.text(wasRunning?"●  计时中":"○  未开启",13,wasRunning?u.accent:u.muted,false);
+        TextView t=u.text(wasRunning?(lastPause!=0?"●  已暂停显示":"●  计时中"):"○  未开启",13,wasRunning?u.accent:u.muted,false);
         t.setMinimumHeight(u.dp(40));t.setOnClickListener(v->go(1));return t;
     }
     private void date(){
@@ -266,8 +270,11 @@ public class MainActivity extends Activity {
         toggle(group,"显示时钟秒数",preview.seconds,(button,on)->{
             prefs.edit().putBoolean("seconds",on).apply();preview.seconds=on;preview.invalidate();
         });
-        note("拖动悬浮钟调整位置，轻触切换计时与统计，长按返回此页。预览使用示例数据。");
-        String action=wasRunning?"停止计时":!Settings.canDrawOverlays(this)?"允许悬浮窗":!ClockService.allowed(this)?"允许使用情况访问":"开启悬浮钟";
+        note("拖动移位，轻触切换计时与统计，长按打开暂停菜单。预览使用示例数据。");
+        group=u.card(page,10);
+        if(wasRunning)pauseRow(group);
+        avoidanceRow(group);
+        String action=wasRunning?"完全停止":!Settings.canDrawOverlays(this)?"允许悬浮窗":!ClockService.allowed(this)?"允许使用情况访问":"开启悬浮钟";
         primary(action,v->startOrStop());
         if(!wasRunning&&ClockRecovery.requested(this)){
             note("上次运行已中断。重新开启可继续统计，或取消等待恢复。");
@@ -280,6 +287,7 @@ public class MainActivity extends Activity {
         options(u.card(page,8),"主题",new String[]{"跟随系统","浅色","深色"},prefs.getInt("theme",0),this::theme);
         section("权限与后台");
         LinearLayout group=u.card(page,8);
+        avoidanceRow(group);
         pair(group,"运行保障",wasRunning?"运行中":"检查设置",v->showHealth());
         permissions(group);
         section("数据与隐私");group=u.card(page,8);pair(group,"统计范围","仅当天",null);
@@ -289,6 +297,50 @@ public class MainActivity extends Activity {
         section("版本更新");group=u.card(page,8);toggle(group,"自动检查更新",updater.enabled(),(b,on)->updater.enable(on));
         u.divider(group);check.setTextSize(15);check.setTextColor(u.accent);check.setBackgroundColor(Color.TRANSPARENT);u.put(group,check,0);
         note("开启后，打开应用时每天检查一次 GitHub 正式版。统计数据仅保存在本机。");
+    }
+    private void pauseRow(LinearLayout group){
+        if(lastPause!=0){
+            pair(group,"恢复显示",OverlayPolicy.describe(lastPause),v->{
+                overlay.resume();render(false);
+                Toast.makeText(this,"已取消暂停，自动避让仍然有效",Toast.LENGTH_SHORT).show();
+            });
+        }else pair(group,"暂停显示","选择时长",v->new AlertDialog.Builder(this,
+                u.dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("暂停显示，继续计时").setItems(OverlayPolicy.CHOICES,(d,i)->{
+                if(ClockService.running&&ClockRecovery.requested(this))overlay.choose(i);
+                render(false);
+            }).setNegativeButton("取消",null).show());
+    }
+    private void avoidanceRow(LinearLayout group){
+        String status=!overlay.enabled()?"已关闭":overlay.packages().isEmpty()?"选择应用":overlay.packages().size()+" 个应用";
+        pair(group,"悬浮窗避让",status,v->{avoidance=true;render(true);});
+    }
+    private void avoidancePage(){
+        LinearLayout back=u.row(54);back.addView(u.icon(R.drawable.back,u.ink));
+        back.addView(u.text("  悬浮窗避让",22,u.ink,true));back.setOnClickListener(v->go(tab));u.put(page,back,0);
+        if(wasRunning){
+            section("手动控制");pauseRow(u.card(page,8));
+            note("暂停期间继续统计。可通过通知栏或悬浮钟页面恢复。恢复不会覆盖下方的自动避让规则。");
+        }
+        section("避让规则");LinearLayout group=u.card(page,8);
+        toggle(group,"自动避让",overlay.enabled(),(b,on)->prefs.edit().putBoolean(OverlayPolicy.AUTO,on).apply());
+        toggle(group,"避让期间继续统计",overlay.count(),(b,on)->prefs.edit().putBoolean(OverlayPolicy.COUNT,on).apply());
+        pair(group,"选择避让应用","已选 "+overlay.packages().size()+" 个",v->
+            new AvoidPicker(this,u,overlay.packages()).show(model.apps,()->render(false)));
+        note("检测到名单内应用在前台时移除表盘，离开后再显示。关闭继续统计仅影响名单内应用。名单仅保存在本机。若找不到应用，可先在计时开启时使用它，再回来选择。");
+        section("避让名单");
+        if(overlay.packages().isEmpty())note("还没有添加应用。也可以只用手动暂停。");
+        else{
+            group=u.card(page,8);
+            List<String> keys=new ArrayList<>(overlay.packages());keys.sort(Comparator.comparing(this::label));
+            for(String key:keys)pair(group,label(key),"移除",v->{
+                Set<String> copy=new HashSet<>(overlay.packages());copy.remove(key);
+                prefs.edit().putStringSet(OverlayPolicy.PACKAGES,copy).apply();render(false);
+            });
+        }
+        section("使用提示");
+        note("识别前台应用可能有延迟，分屏、平板小窗和其他悬浮工具不一定会被识别。建议在进入敏感页面前先手动暂停。若对方要求关闭悬浮窗权限，请完全停止并在系统设置中关闭该权限。");
+        pair(u.card(page,8),"系统悬浮窗权限","前往设置",v->settings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
     }
     private void showHealth(){health=true;render(true);}
     private void permissions(LinearLayout group){

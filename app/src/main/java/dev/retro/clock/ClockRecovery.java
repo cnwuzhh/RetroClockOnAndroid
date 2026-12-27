@@ -20,7 +20,7 @@ public final class ClockRecovery extends BroadcastReceiver {
     }
     static void stopped(Context c){
         // A stop must survive immediate process teardown, even if onDestroy never runs.
-        state(c).edit().remove(STARTED).commit();
+        state(c).edit().remove(STARTED).remove(OverlayPolicy.PAUSE).commit();
     }
     static boolean enabled(Context c){
         return c.getSharedPreferences("ui",0).getBoolean(AFTER_REBOOT,false);

@@ -81,4 +81,45 @@ public class MainActivityTest {
         require("应用排行");require("1 小时 26 分钟");click("按时长");require("按次数");
         click("reader");require("应用详情");require("00:07:10");click("应用详情");require("应用排行");
     }
+
+    @Test public void avoidanceSettingsAndRemoval(){
+        OverlayPolicy policy=new OverlayPolicy(app);
+        policy.prefs.edit().putStringSet(OverlayPolicy.PACKAGES,java.util.Collections.singleton("test.reader")).apply();
+        activity=Robolectric.buildActivity(MainActivity.class).setup().get();
+        click("设置");click("悬浮窗避让");require("选择避让应用");
+        click("避让期间继续统计");assertFalse(policy.count());
+        click("自动避让");assertFalse(policy.enabled());
+        click("移除");assertTrue(policy.packages().isEmpty());
+        activity.onBackPressed();require("权限与后台");click("悬浮钟");click("悬浮窗避让");require("使用提示");
+    }
+
+    private View child(View v,Class<?> type){
+        if(type.isInstance(v))return v;
+        if(v instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)v;
+            for(int i=0;i<group.getChildCount();i++){
+                View found=child(group.getChildAt(i),type);if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+    @Test public void pickerSearchAndSaveAcrossFilters(){
+        activity=Robolectric.buildActivity(MainActivity.class).setup().get();
+        OverlayPolicy policy=new OverlayPolicy(app);
+        AvoidPicker picker=new AvoidPicker(activity,new Ui(activity,false),policy.packages());
+        picker.show(java.util.Arrays.asList("demo.reader","demo.pay",app.getPackageName()),()->{},Runnable::run);
+        android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        View root=dialog.getWindow().getDecorView();
+        android.widget.EditText search=(android.widget.EditText)child(root,android.widget.EditText.class);
+        android.widget.ListView list=(android.widget.ListView)child(root,android.widget.ListView.class);
+        search.setText("DEMO.PAY");assertEquals(1,picker.getCount());
+        list.performItemClick(picker.getView(0,null,list),0,0);
+        search.setText("demo.reader");assertEquals(1,picker.getCount());
+        list.performItemClick(picker.getView(0,null,list),0,0);
+        assertTrue(policy.packages().isEmpty());
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(policy.avoids("demo.pay"));assertTrue(policy.avoids("demo.reader"));
+        assertFalse(policy.avoids(app.getPackageName()));
+    }
 }
