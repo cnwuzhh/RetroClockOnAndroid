@@ -16,9 +16,6 @@ import java.util.Set;
 public final class BellService extends Service {
     static final String TONE="bellTone", VOLUME="bellVolume", SCENE="bellScene";
     static final String HAPTIC="bellHaptic", REDUCE="bellReduce", SHORTCUT="bellShortcut";
-    static final int[] SOUNDS={R.raw.bowl,R.raw.temple,R.raw.chime};
-    static final String[] NAMES={"颂钵","寺钟","铜磬"};
-    static final int[] SECONDS={38,48,34};
     static final String STOP="dev.retro.clock.BELL_STOP";
     private static final String PLAY="dev.retro.clock.STRIKE";
     private static final Set<Runnable> observers=new LinkedHashSet<>();
@@ -39,7 +36,13 @@ public final class BellService extends Service {
     };
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("bell",0);}
     static int volume(Context c){return Math.max(0,Math.min(100,prefs(c).getInt(VOLUME,38)));}
-    static int tone(Context c){return Math.max(0,Math.min(2,prefs(c).getInt(TONE,0)));}
+    static int tone(Context c){return Instrument.get(prefs(c).getInt(TONE,0)).ordinal();}
+    static void choose(Context c,Instrument instrument){
+        if(tone(c)==instrument.ordinal())return;
+        stopPlayback();
+        prefs(c).edit().putInt(TONE,instrument.ordinal()).apply();
+        changed();
+    }
     static boolean active(){return current!=null;}
     static long elapsed(){return active()?Math.max(0,SystemClock.elapsedRealtime()-started):0;}
     static void observe(Runnable listener){observers.add(listener);}
@@ -83,8 +86,8 @@ public final class BellService extends Service {
         pending=false;
         if(current!=null)return START_NOT_STICKY;
         try{
-            int index=tone(this);
-            startForeground(2,notification(index));
+            Instrument instrument=Instrument.get(tone(this));
+            startForeground(2,notification(instrument));
             if(!audible(this)){quiet(this);finish();return START_NOT_STICKY;}
             audio=getSystemService(AudioManager.class);
             AudioAttributes attributes=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -103,7 +106,7 @@ public final class BellService extends Service {
             listening=true;
             player=new MediaPlayer();player.setAudioAttributes(attributes);
             player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
-            try(AssetFileDescriptor file=getResources().openRawResourceFd(SOUNDS[index])){
+            try(AssetFileDescriptor file=getResources().openRawResourceFd(instrument.sound)){
                 player.setDataSource(file.getFileDescriptor(),file.getStartOffset(),file.getLength());
             }
             player.setOnCompletionListener(mp->{if(mp==player)finish();});
@@ -117,14 +120,14 @@ public final class BellService extends Service {
             });
             current=this;started=SystemClock.elapsedRealtime();changed();
             player.prepareAsync();
-            handler.postDelayed(this::finish,(SECONDS[index]+8)*1000L);
+            handler.postDelayed(this::finish,(instrument.seconds+8)*1000L);
         }catch(IOException | RuntimeException e){
             android.util.Log.w("Bell","Playback unavailable",e);
             Toast.makeText(this,"暂时无法播放钟声",Toast.LENGTH_SHORT).show();finish();
         }
         return START_NOT_STICKY;
     }
-    private Notification notification(int index){
+    private Notification notification(Instrument instrument){
         NotificationManager manager=getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel("bell","静心钟播放",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,12,new Intent(this,MainActivity.class).putExtra("bell",true)
@@ -132,7 +135,7 @@ public final class BellService extends Service {
         PendingIntent stop=PendingIntent.getService(this,13,new Intent(this,BellService.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder=new Notification.Builder(this,"bell");
         if(Build.VERSION.SDK_INT>=31)builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        return builder.setContentTitle("静心 · "+NAMES[index]).setContentText("钟声回响中")
+        return builder.setContentTitle("静心 · "+instrument.label).setContentText("钟声回响中")
             .setSmallIcon(R.drawable.bowl).setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open)
             .addAction(new Notification.Action.Builder(null,"停止钟声",stop).build()).build();
     }

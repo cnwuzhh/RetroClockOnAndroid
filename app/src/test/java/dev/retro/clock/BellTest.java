@@ -81,20 +81,44 @@ public class BellTest {
     }
     private void scenes(){
         MainActivity a=Robolectric.buildActivity(MainActivity.class,new Intent(app,MainActivity.class).putExtra("bell",true)).setup().get();
-        View root=a.getWindow().getDecorView();assertNotNull(find(root,"敲响静心钟"));
-        boolean compact=a.getResources().getConfiguration().screenHeightDp<570;
-        find(root,compact?"铜磬 34 秒":"铜磬\n34 秒").performClick();assertEquals(2,BellService.tone(a));
+        View root=a.getWindow().getDecorView();assertNotNull(find(root,"敲响颂钵"));
+        for(Instrument item:Instrument.ALL){
+            View option=find(root,item.label+"，"+item.seconds+" 秒");
+            assertNotNull(option);option.performClick();assertTrue(option.isSelected());
+            assertEquals(item.ordinal(),BellService.tone(a));
+            assertSame(item,find(root,"敲响"+item.label).getTag());
+        }
+        find(root,"铜磬，34 秒").performClick();assertEquals(2,BellService.tone(a));
         for(int index:new int[]{1,2,0}){
             find(root,"切换静心场景").performClick();AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();
             dialog.getListView().performItemClick(null,index,index);advance(30);
             assertEquals(index,BellService.prefs(a).getInt(BellService.SCENE,-1));assertEquals(2,BellService.tone(a));
             assertNotNull(find(root,"轻触敲响"));
+            assertSame(Instrument.CHIME,find(root,"敲响铜磬").getTag());
         }
         assertNull(shadowOf(app).getNextStartedService());
         play();assertNotNull(find(root,"回响中"));find(root,"淡停钟声").performClick();advance(950);
         assertNotNull(find(root,"轻触敲响"));assertFalse(ClockService.running);
     }
     @Test public void phoneScenes(){scenes();}
+    @Test public void switchDuringPlaybackAndRestore(){
+        Dial dial=new Dial(app);play();assertTrue(BellService.active());
+        BellService.choose(app,Instrument.HANDPAN);assertFalse(BellService.active());
+        dial.updateBell();assertEquals("敲响手碟",dial.bell.getContentDescription());
+        assertNull(shadowOf(app).getNextStartedService());
+        Dial recreated=new Dial(app);assertEquals("敲响手碟",recreated.bell.getContentDescription());
+        assertSame(Instrument.BOWL,Instrument.get(-1));assertSame(Instrument.BOWL,Instrument.get(99));
+    }
+    @Test public void allInstrumentsDistinctAndPackaged()throws Exception{
+        java.util.Set<Integer> ids=new java.util.HashSet<>();
+        for(Instrument item:Instrument.ALL){
+            assertTrue(ids.add(item.art));assertTrue(ids.add(item.sound));assertTrue(ids.add(item.mini));
+            try(android.content.res.AssetFileDescriptor fd=app.getResources().openRawResourceFd(item.sound)){
+                assertEquals(item.seconds*64000L+44,fd.getLength());
+            }
+            assertNotNull(app.getDrawable(item.art));assertNotNull(app.getDrawable(item.mini));
+        }
+    }
     @Test public void notificationFadeAndHiddenShortcut(){
         BellService.prefs(app).edit().putBoolean(BellService.SHORTCUT,false).apply();
         Dial d=new Dial(app);d.updateBell();assertEquals(View.GONE,d.bell.getVisibility());

@@ -20,6 +20,7 @@ final class Dial extends FrameLayout {
     final Button avoid;
     final ImageButton bell;
     private boolean ringing,reduce;
+    private Instrument item;
     private static final int GOLD=0xffffd79d;
     private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private static final int INK=0xffdeffdb;
@@ -55,16 +56,17 @@ final class Dial extends FrameLayout {
             new InsetDrawable(chip,Math.round(3*density),Math.round(5*density),Math.round(3*density),Math.round(5*density)),null));
         FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(Math.round(54*density),Math.round(26*density),Gravity.TOP|Gravity.RIGHT);
         corner.rightMargin=Math.round(3*density);addView(avoid,corner);
-        bell=new ImageButton(c);bell.setColorFilter(GOLD);bell.setStateListAnimator(null);
-        bell.setImageResource(R.drawable.bowl);bell.setContentDescription("敲响静心钟");
-        int pad=Math.round(12*density);bell.setPadding(pad,pad,pad,pad);
-        GradientDrawable face=new GradientDrawable();face.setColor(0x38ffdc99);face.setShape(GradientDrawable.OVAL);
+        bell=new ImageButton(c);bell.setStateListAnimator(null);bell.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+
+        bell.setColorFilter(GOLD);
+        GradientDrawable face=new GradientDrawable();face.setColor(0x20ffdc99);face.setShape(GradientDrawable.OVAL);
         bell.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66ffdd99),
             new InsetDrawable(face,Math.round(6*density)),null));
+        int pad=Math.round(13*density);bell.setPadding(pad,pad,pad,pad);
         int size=Math.round(48*density);
         FrameLayout.LayoutParams button=new FrameLayout.LayoutParams(size,size,Gravity.BOTTOM|Gravity.RIGHT);
         button.rightMargin=Math.round(5*density);button.bottomMargin=Math.round(3*density);
-        addView(bell,button);
+        addView(bell,button);updateBell();
         bar.moveTo(0,0); bar.lineTo(1.6f,-1.45f); bar.lineTo(10.4f,-1.45f);
         bar.lineTo(12,0); bar.lineTo(10.4f,1.45f); bar.lineTo(1.6f,1.45f); bar.close();
         p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
@@ -106,10 +108,12 @@ final class Dial extends FrameLayout {
         android.content.SharedPreferences prefs=BellService.prefs(getContext());
         reduce=prefs.getBoolean(BellService.REDUCE,false)||!android.animation.ValueAnimator.areAnimatorsEnabled();
         bell.setVisibility(prefs.getBoolean(BellService.SHORTCUT,true)?VISIBLE:GONE);
-        if(on!=ringing){
+        Instrument selected=Instrument.get(BellService.tone(getContext()));
+        if(on!=ringing||selected!=item){
+            item=selected;
             ringing=on;
-            bell.setImageResource(on?R.drawable.silence:R.drawable.bowl);
-            bell.setContentDescription(on?"淡停钟声":"敲响静心钟");
+            bell.setImageResource(on?R.drawable.silence:item.icon);
+            bell.setContentDescription(on?"淡停钟声":"敲响"+item.label);
         }
         invalidate();
     }

@@ -18,8 +18,8 @@ final class BellPage extends LinearLayout {
     private final int scene;
     final int bg,ink,soft,accent;
     private final TextView title,hint;
-    private final TextView[] tones=new TextView[3];
-    private final LinearLayout selector;
+    private final TextView[] tones=new TextView[Instrument.ALL.length];
+    private final LinearLayout[] keys=new LinearLayout[Instrument.ALL.length];
     private final SoundView art;
     private final Runnable refresh;
     private final Runnable onBell=this::update;
@@ -50,22 +50,25 @@ final class BellPage extends LinearLayout {
         hint=ui.text("",14,soft,false);hint.setGravity(Gravity.CENTER);
         title.setOnClickListener(BellService::toggle);hint.setOnClickListener(BellService::toggle);
         ui.put(this,title,0);ui.put(this,hint,5);
-        int width=Math.min(470,Math.max(220,getResources().getConfiguration().screenWidthDp-40));
-        selector=ui.row(compact?48:66);
-        for(int i=0;i<3;i++){
-            final int index=i;
-            TextView button=ui.text(BellService.NAMES[i]+(compact?" ":"\n")+BellService.SECONDS[i]+" 秒",14,ink,false);
-            button.setGravity(Gravity.CENTER);button.setLineSpacing(ui.dp(3),1);
-            button.setOnClickListener(v->{
-                if(BellService.active())return;
-                prefs.edit().putInt(BellService.TONE,index).apply();update();
-            });
-            tones[i]=button;
-            if(i!=0)ui.add(selector,new View(host),9,1,0,0);
-            ui.add(selector,button,0,compact?48:63,1,0);
+        int width=Math.min(540,Math.max(240,getResources().getConfiguration().screenWidthDp-20));
+        LinearLayout selector=ui.row(compact?48:74);
+        for(Instrument item:Instrument.ALL){
+            int i=item.ordinal();
+            LinearLayout key=ui.stack();key.setGravity(Gravity.CENTER);
+            key.setContentDescription(item.label+"，"+item.seconds+" 秒");
+            ImageView mini=new ImageView(host);mini.setImageResource(item.mini);
+            mini.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            ui.add(key,mini,-1,compact?27:42,0,0);
+            TextView name=ui.text(item.label,12,ink,false);name.setGravity(Gravity.CENTER);
+            name.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            ui.add(key,name,-1,19,0,0);
+            key.setOnClickListener(v->BellService.choose(host,item));
+            tones[i]=name;keys[i]=key;
+            if(i!=0)ui.add(selector,new View(host),2,1,0,0);
+            ui.add(selector,key,0,compact?48:74,1,0);
         }
         if(compact)hint.setVisibility(GONE);
-        ui.add(this,selector,width,-2,0,compact?8:28);
+        ui.add(this,selector,width,-2,0,compact?4:17);
         LinearLayout volume=ui.row(48);
         ImageView speaker=ui.icon(R.drawable.volume,soft);ui.add(volume,speaker,28,38,0,0);
         TextView value=ui.text("",13,soft,false);value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
@@ -80,7 +83,7 @@ final class BellPage extends LinearLayout {
             public void onStartTrackingTouch(SeekBar bar){}
             public void onStopTrackingTouch(SeekBar bar){}
         });
-        ui.fill(volume,slider);ui.add(volume,value,47,-2,0,0);ui.add(this,volume,width,-2,0,compact?0:8);
+        ui.fill(volume,slider);ui.add(volume,value,47,-2,0,0);ui.add(this,volume,width-22,-2,0,compact?0:8);
         setPadding(0,0,0,ui.dp(compact?2:14));update();
     }
     private void chooseScene(){
@@ -99,15 +102,18 @@ final class BellPage extends LinearLayout {
             .setPositiveButton("完成",null).show();
     }
     private void update(){
-        boolean playing=BellService.active();title.setText(playing?"回响中":"轻触敲响");
-        hint.setText(playing?"再次轻触，慢慢停下":"听，直到余音散去");
-        art.setContentDescription(playing?"淡停钟声":"敲响静心钟");art.invalidate();
-        selector.setVisibility(playing?INVISIBLE:VISIBLE);
-        for(int i=0;i<3;i++){
-            boolean selected=i==BellService.tone(host);TextView button=tones[i];
-            GradientDrawable face=ui.round(selected?(scene==1?0x99ffffff:0x19ffffff):0,16);
-            face.setStroke(ui.dp(1),selected?accent:((ink&0xffffff)|0x32000000));
-            button.setBackground(face);button.setTextColor(selected?accent:ink);button.setSelected(selected);
+        boolean playing=BellService.active();
+        Instrument item=Instrument.get(BellService.tone(host));
+        title.setText(playing?"回响中":"轻触敲响");
+        hint.setText(item.label+"  ·  "+item.seconds+" 秒"+(playing?"  ·  再触淡停":""));
+        art.setContentDescription(playing?"淡停钟声":"敲响"+item.label);
+        art.select(item);
+        for(int i=0;i<tones.length;i++){
+            boolean selected=i==item.ordinal();
+            GradientDrawable face=ui.round(selected?(scene==1?0x99ffffff:0x19ffffff):0,14);
+            if(selected)face.setStroke(ui.dp(1),accent);
+            keys[i].setBackground(face);keys[i].setSelected(selected);
+            tones[i].setTextColor(selected?accent:ink);
         }
     }
     @Override protected void onAttachedToWindow(){super.onAttachedToWindow();BellService.observe(onBell);update();}
@@ -115,6 +121,15 @@ final class BellPage extends LinearLayout {
 
     private final class SoundView extends View {
         private final Bitmap image;
+        private Bitmap instrument;
+        private final RectF target=new RectF();
+        void select(Instrument item){
+            if(getTag()!=item){
+                instrument=BitmapFactory.decodeResource(getResources(),item.art);
+                setTag(item);
+            }
+            invalidate();
+        }
         private final Paint brush=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         private final RectF bounds=new RectF();
         private Shader sky;
@@ -125,6 +140,10 @@ final class BellPage extends LinearLayout {
             float width=Math.min(w,h*1.135f),height=width*1050/900;
             float top=(h-height)*.5f+height*.05f;
             bounds.set((w-width)*.5f,top,(w+width)*.5f,top+height);
+            float size=Math.min(Math.min(w*.84f,h*.88f),ui.dp(400))*(scene==2?.85f:1f);
+            float cy=h*(scene==2?.625f:scene==1?.46f:.5f);
+            size=Math.min(size,2*Math.min(cy,h-cy));
+            target.set((w-size)/2,cy-size/2,(w+size)/2,cy+size/2);
             float half=Math.max(w*.5f,width*2.5f);
             panorama.set(w*.5f-half,top,w*.5f+half,top+height);
             if(scene==0)sky=new RadialGradient(w*.5f,h*.5f,Math.max(1,Math.min(w,h)*.64f),0xff3e3426,bg,Shader.TileMode.CLAMP);
@@ -137,9 +156,10 @@ final class BellPage extends LinearLayout {
             if(scene==2){
                 canvas.drawBitmap(image,null,panorama,brush);
             }else canvas.drawBitmap(image,null,bounds,brush);
+            if(instrument!=null)canvas.drawBitmap(instrument,null,target,brush);
             if(BellService.active()&&!prefs.getBoolean(BellService.REDUCE,false)&&android.animation.ValueAnimator.areAnimatorsEnabled()){
                 brush.setColor(accent);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(ui.dp(1));
-                float y=bounds.top+bounds.height()*(scene==0?.45f:scene==1?.51f:.355f);
+                float y=target.centerY();
                 canvas.save();if(scene==1)canvas.scale(1,.36f,w*.5f,y);
                 for(int i=0;i<3;i++){
                     float f=((BellService.elapsed()+i*2000)%6000)/6000f;
