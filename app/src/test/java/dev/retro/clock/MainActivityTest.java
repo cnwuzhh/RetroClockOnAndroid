@@ -51,6 +51,28 @@ public class MainActivityTest {
         click("跟随系统");assertEquals(0,ui.getInt("theme",-1));
         click("统计");require("切换深色");
     }
+    @Test public void healthPageAndManualChecks(){
+        activity=Robolectric.buildActivity(MainActivity.class).setup().get();
+        click("设置");click("运行保障");require("自启动");require("后台耗电管理");
+        require("最近任务锁定");require("进程退出原因");require("复制诊断摘要");
+        assertFalse(ClockRecovery.enabled(app));click("重启或更新后恢复");assertTrue(ClockRecovery.enabled(app));
+        activity.onBackPressed();require("权限与后台");
+        click("悬浮钟");click("运行保障");require("服务事件");
+        activity.onBackPressed();require("背景透明度");
+    }
+    @Test @Config(qualifiers="zh-rCN-sw800dp-w1280dp-h800dp-land-night-xhdpi")
+    public void tabletHealthPage(){
+        activity=Robolectric.buildActivity(MainActivity.class).setup().get();
+        click("设置");click("运行保障");require("今日自动恢复");require("服务事件");
+        click("后台耗电管理");
+        android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(dialog.isShowing());dialog.dismiss();
+        click("复制诊断摘要");dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(app.getSystemService(android.content.ClipboardManager.class).getPrimaryClip()
+            .getItemAt(0).getText().toString().contains("系统进程退出记录"));
+    }
     @Test public void existingUsageAndRanking(){
         app.getSharedPreferences("usage",0).edit().putString("day",ClockService.today())
             .putLong("test.reader",5160000L).putLong("count:test.reader",12L)

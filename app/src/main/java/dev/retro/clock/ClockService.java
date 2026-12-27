@@ -14,6 +14,10 @@ import java.time.*;
 
 public class ClockService extends Service {
     static boolean running;
+    private static long startedElapsed;
+    static String uptime(){
+        return running?Dial.duration(Math.max(0,SystemClock.elapsedRealtime()-startedElapsed)):"00:00:00";
+    }
     private final Handler handler=new Handler(Looper.getMainLooper());
     private WindowManager wm;
     private WindowManager.LayoutParams params;
@@ -23,11 +27,14 @@ public class ClockService extends Service {
     private UsageStatsManager usage;
     private long cursor,lastSave;
     private String top,activity;
-    private boolean attached, listening;
+    private boolean attached, listening, stopping;
+    private final Runnable poll=this::tick;
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            handler.removeCallbacksAndMessages(null);
-            tick();
+            handler.removeCallbacks(poll);
+            if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction())){
+                if(!stopping)pauseTracking();
+            }else tick();
         }
     };
     static boolean allowed(Context c){
@@ -37,24 +44,63 @@ public class ClockService extends Service {
     static String today(){return LocalDate.now().toString();}
     @Override public IBinder onBind(Intent i){return null;}
     @Override public int onStartCommand(Intent intent,int flags,int id){
-        if(intent!=null && "stop".equals(intent.getAction())){ stopSelf(); return START_NOT_STICKY; }
-        if(!running){
-            try { startClock(); }
-            catch(RuntimeException e){
-                android.util.Log.e("Clock","Cannot start clock",e);
-                Toast.makeText(this,"无法启动，请检查悬浮窗和使用情况权限",Toast.LENGTH_LONG).show(); stopSelf();
-            }
+        String action=intent==null?null:intent.getAction();
+        boolean automatic=intent==null||ClockRecovery.RESTORE.equals(action);
+        if("stop".equals(action))return finishClock("通知栏手动停止");
+        // A null intent is Android rebuilding a sticky service, not a new user start.
+        if(automatic && (!ClockRecovery.requested(this)||
+                (intent!=null && !ClockRecovery.enabled(this)))){
+            if(running)return START_STICKY;
+            stopSelf();return START_NOT_STICKY;
         }
+        if(running)return START_STICKY;
+        try {
+            if(!ClockRecovery.permitted(this))return finishClock("缺少必要权限");
+            stopping=false;
+            startClock();
+            ClockRecovery.started(this);
+            tick();
+            if(stopping)return START_NOT_STICKY;
+            startedElapsed=SystemClock.elapsedRealtime();
+            String source="手动开启";
+            if(intent==null)source="系统重建服务";
+            else if(automatic)source=Intent.ACTION_BOOT_COMPLETED.equals(intent.getStringExtra("source"))
+                    ?"开机后恢复":"更新后恢复";
+            RunDiagnostics.started(this,source,automatic);
+            return START_STICKY;
+        }catch(RuntimeException e){
+            android.util.Log.e("Clock","Cannot start clock",e);
+            if(!automatic)Toast.makeText(this,"无法启动，请检查悬浮窗和使用情况权限",Toast.LENGTH_LONG).show();
+            return finishClock("启动失败："+e.getClass().getSimpleName());
+        }
+    }
+    private int finishClock(String reason){
+        RunDiagnostics.event(this,reason);
+        stopping=true;
+        handler.removeCallbacks(poll);
+        ClockRecovery.stopped(this);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
         return START_NOT_STICKY;
+    }
+    @Override public void onTaskRemoved(Intent rootIntent){
+        // Swiping away the UI should not end the user's active session.
+        if(running&&!stopping){
+            save();RunDiagnostics.event(this,"移除最近任务，服务仍在运行");
+        }
+        super.onTaskRemoved(rootIntent);
     }
     private void startClock(){
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("clock","悬浮钟",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,ClockService.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
-        startForeground(1,new Notification.Builder(this,"clock").setSmallIcon(R.drawable.status)
+        Notification.Builder notice=new Notification.Builder(this,"clock").setSmallIcon(R.drawable.status)
             .setContentTitle("刻度悬浮钟正在计时").setContentText("轻触切换计时 / 统计，长按打开设置")
-            .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"停止",stop).build()).build());
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(new Notification.Action.Builder(null,"停止",stop).build());
+        if(Build.VERSION.SDK_INT>=31)notice.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        startForeground(1,notice.build());
         wm=getSystemService(WindowManager.class); usage=getSystemService(UsageStatsManager.class);
         ui=getSharedPreferences("ui",0); data=getSharedPreferences("usage",0);
         meter=new Meter(today(),SystemClock.elapsedRealtime());
@@ -64,10 +110,11 @@ public class ClockService extends Service {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         params.alpha=Dial.WINDOW_ALPHA;
         params.gravity=Gravity.TOP|Gravity.LEFT; params.x=ui.getInt("x",dp(12)); params.y=ui.getInt("y",dp(72));
+        dial.setVisibility(View.GONE);
         clamp(); gestures(); wm.addView(dial,params); attached=true; running=true;
         IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON); filter.addAction(Intent.ACTION_USER_PRESENT);
-        registerReceiver(screen,filter); listening=true; tick();
+        registerReceiver(screen,filter); listening=true;
     }
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
     private void clamp(){
@@ -113,17 +160,30 @@ public class ClockService extends Service {
         }
         return top;
     }
+    private void pauseTracking(){
+        cursor=0;
+        account(null);
+        dial.setVisibility(View.GONE);
+    }
     private void tick(){
-        if(!Settings.canDrawOverlays(this)||!allowed(this)){stopSelf();return;}
-        boolean awake=getSystemService(PowerManager.class).isInteractive()&&!getSystemService(KeyguardManager.class).isKeyguardLocked();
-        String next=null;
-        if(awake) next=foreground(System.currentTimeMillis());
-        else cursor=0;
+        if(stopping||!attached)return;
+        handler.removeCallbacks(poll);
+        if(!ClockRecovery.permitted(this)){finishClock("悬浮窗或使用情况权限被撤销");return;}
+        if(!getSystemService(PowerManager.class).isInteractive()){
+            // SCREEN_ON and USER_PRESENT wake the loop; no wake lock or sleeping poll.
+            pauseTracking();return;
+        }
+        if(getSystemService(KeyguardManager.class).isKeyguardLocked()){
+            pauseTracking();handler.postDelayed(poll,3000);return;
+        }
+        String next;
+        try {next=foreground(System.currentTimeMillis());}
+        catch(SecurityException denied){finishClock("系统拒绝访问使用情况");return;}
         boolean settings=getPackageName().equals(next);
         account(settings?null:next);
-        dial.setVisibility(awake&&!settings?View.VISIBLE:View.GONE);
-        if(awake) display();
-        handler.postDelayed(this::tick,awake?500:1500);
+        dial.setVisibility(settings?View.GONE:View.VISIBLE);
+        if(!settings)display();
+        handler.postDelayed(poll,500);
     }
     private void account(String next){
         long now=SystemClock.elapsedRealtime(); ZonedDateTime z=ZonedDateTime.now();
@@ -132,7 +192,7 @@ public class ClockService extends Service {
         if(changed){
             dial.label=next==null?"已暂停":MainActivity.name(this,next);
         }
-        if(changed || now-lastSave>=15000) save();
+        if(changed || (next!=null && now-lastSave>=15000)) save();
     }
     private void save(){
         SharedPreferences.Editor edit=data.edit().clear().putString("day",meter.day);
@@ -156,6 +216,10 @@ public class ClockService extends Service {
         handler.removeCallbacksAndMessages(null);
         if(listening) unregisterReceiver(screen);
         if(attached){wm.removeView(dial);attached=false;}
-        if(running){account(null);save();} running=false; super.onDestroy();
+        if(running){
+            account(null);save();
+            if(!stopping&&ClockRecovery.requested(this))RunDiagnostics.event(this,"服务销毁，未收到手动停止");
+        }
+        running=false;super.onDestroy();
     }
 }

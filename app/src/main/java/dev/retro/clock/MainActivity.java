@@ -26,7 +26,8 @@ public class MainActivity extends Activity {
     private Ui u;
     private int tab;
     private String selected;
-    private boolean byCount,wasRunning;
+    private boolean byCount,wasRunning,health;
+    private TextView uptime;
     private Dashboard model;
     private Map<String,?> snapshot;
     private Dial preview;
@@ -44,8 +45,10 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         prefs=getSharedPreferences("ui",0);usage=getSharedPreferences("usage",0);
+        try { ClockRecovery.respectSystemStop(this); }
+        catch(RuntimeException e){android.util.Log.w("Clock","Exit history unavailable",e);}
         setTheme(night()?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
-        if(state!=null){tab=state.getInt("tab");selected=state.getString("selected");byCount=state.getBoolean("byCount");}
+        if(state!=null){health=state.getBoolean("health");tab=state.getInt("tab");selected=state.getString("selected");byCount=state.getBoolean("byCount");}
         else if(getIntent().getBooleanExtra("clock",false))tab=1;
         check=new Button(this);check.setAllCaps(false);check.setOnClickListener(v->updater.check(true));
         updater=new Updater(this,check);
@@ -60,33 +63,36 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
     @Override protected void onSaveInstanceState(Bundle b){
-        b.putInt("tab",tab);b.putBoolean("byCount",byCount);b.putString("selected",selected);super.onSaveInstanceState(b);
+        b.putBoolean("health",health);b.putInt("tab",tab);b.putBoolean("byCount",byCount);b.putString("selected",selected);super.onSaveInstanceState(b);
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("clock",false))go(1);
     }
-    @Override public void onBackPressed(){if(selected!=null||tab!=0)go(0);else super.onBackPressed();}
+    @Override public void onBackPressed(){if(health)go(tab);else if(selected!=null||tab!=0)go(0);else super.onBackPressed();}
     @Override protected void onResume(){super.onResume();render(false);updater.resume();handler.postDelayed(this::tick,1000);}
     @Override protected void onPause(){handler.removeCallbacksAndMessages(null);updater.pause();super.onPause();}
     private void tick(){
         if(preview!=null)preview.invalidate();
+        if(uptime!=null&&ClockService.running)uptime.setText(ClockService.uptime());
         if(wasRunning!=ClockService.running || !model.meter.day.equals(ClockService.today()) ||
                 (tab==0 && !snapshot.equals(usage.getAll())))render(false);
         handler.postDelayed(this::tick,1000);
     }
-    private void go(int destination){tab=destination;selected=null;render(true);}
+    private void go(int destination){health=false;tab=destination;selected=null;render(true);}
     private void theme(int mode){prefs.edit().putInt("theme",mode).apply();render(false);}
     private void render(boolean reset){
         int y=reset?0:scroll.getScrollY();
         u=new Ui(this,night());
         Window w=getWindow();w.setStatusBarColor(u.bg);w.setNavigationBarColor(u.bg);
         w.getDecorView().setSystemUiVisibility(u.dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        root.setBackgroundColor(u.bg);page.setPadding(u.dp(21),u.dp(6),u.dp(21),u.dp(16));
+        root.setBackgroundColor(u.bg);
+        int side=health?Math.max(21,(getResources().getConfiguration().screenWidthDp-620)/2):21;
+        page.setPadding(u.dp(side),u.dp(6),u.dp(side),u.dp(16));
         if(check.getParent()!=null)((ViewGroup)check.getParent()).removeView(check);
-        page.removeAllViews();nav.removeAllViews();preview=null;
+        page.removeAllViews();nav.removeAllViews();preview=null;uptime=null;
         snapshot=usage.getAll();model=new Dashboard(ClockService.today(),snapshot);wasRunning=ClockService.running;
         if(selected!=null&&!model.apps.contains(selected))selected=null;
-        if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else home();
+        if(health)healthPage();else if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else home();
         String[] tabs={"统计","悬浮钟","设置"};int[] icons={R.drawable.stats,R.drawable.display,R.drawable.sliders};
         GradientDrawable edge=u.round(u.line,0);nav.setBackground(edge);nav.setPadding(0,1,0,0);
         for(int i=0;i<3;i++){
@@ -263,17 +269,19 @@ public class MainActivity extends Activity {
         note("拖动悬浮钟调整位置，轻触切换计时与统计，长按返回此页。预览使用示例数据。");
         String action=wasRunning?"停止计时":!Settings.canDrawOverlays(this)?"允许悬浮窗":!ClockService.allowed(this)?"允许使用情况访问":"开启悬浮钟";
         primary(action,v->startOrStop());
+        if(!wasRunning&&ClockRecovery.requested(this)){
+            note("上次运行已中断。重新开启可继续统计，或取消等待恢复。");
+            pair(u.card(page,8),"取消等待恢复","",v->stopClock());
+        }
+        pair(u.card(page,12),"运行保障","查看",v->showHealth());
     }
     private void settingsPage(){
         title("设置");section("外观");
         options(u.card(page,8),"主题",new String[]{"跟随系统","浅色","深色"},prefs.getInt("theme",0),this::theme);
-        section("系统权限");LinearLayout group=u.card(page,8);
-        pair(group,"悬浮窗",Settings.canDrawOverlays(this)?"已允许":"去设置",v->settings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
-        pair(group,"使用情况访问",ClockService.allowed(this)?"已允许":"去设置",v->settings(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-        pair(group,"通知",getSystemService(NotificationManager.class).areNotificationsEnabled()?"已允许":"去设置",v->{
-            try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
-            catch(ActivityNotFoundException e){settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);}
-        });
+        section("权限与后台");
+        LinearLayout group=u.card(page,8);
+        pair(group,"运行保障",wasRunning?"运行中":"检查设置",v->showHealth());
+        permissions(group);
         section("数据与隐私");group=u.card(page,8);pair(group,"统计范围","仅当天",null);
         pair(group,"计时规则","",v->new AlertDialog.Builder(this).setTitle("计时规则")
                 .setMessage("仅在悬浮钟开启、屏幕点亮并解锁时统计。切换应用或锁屏后，本次计时重新开始。每日零点重置当日统计，使用记录只保存在本机。")
@@ -282,8 +290,83 @@ public class MainActivity extends Activity {
         u.divider(group);check.setTextSize(15);check.setTextColor(u.accent);check.setBackgroundColor(Color.TRANSPARENT);u.put(group,check,0);
         note("开启后，打开应用时每天检查一次 GitHub 正式版。统计数据仅保存在本机。");
     }
+    private void showHealth(){health=true;render(true);}
+    private void permissions(LinearLayout group){
+        pair(group,"悬浮窗",Settings.canDrawOverlays(this)?"已允许":"去设置",v->settings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+        pair(group,"使用情况访问",ClockService.allowed(this)?"已允许":"去设置",v->settings(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        pair(group,"通知",RunDiagnostics.notifications(this)?"已允许":"去设置",v->{
+            try{startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()));}
+            catch(ActivityNotFoundException | SecurityException e){settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);}
+        });
+    }
+    private void healthPage(){
+        LinearLayout back=u.row(54);back.addView(u.icon(R.drawable.back,u.ink));
+        back.addView(u.text("  运行保障",22,u.ink,true));back.setOnClickListener(v->go(tab));u.put(page,back,0);
+        LinearLayout group=u.card(page,10);
+        boolean interrupted=!wasRunning&&ClockRecovery.requested(this);
+        String status=wasRunning?"●  前台服务运行中":interrupted?"○  上次运行已中断":"○  前台服务未开启";
+        u.put(group,u.text(status,15,wasRunning?u.accent:u.muted,true),12);
+        if(wasRunning){
+            uptime=u.text(ClockService.uptime(),31,u.ink,true);u.put(group,uptime,5);
+            u.put(group,u.text("本次连续运行时长（含息屏）",12,u.muted,false),2);
+        }
+        pair(group,"今日自动恢复",RunDiagnostics.recoveries(this)+" 次",null);
+        if(!wasRunning)pair(group,"悬浮钟",interrupted?"重新开启或取消恢复":"前往开启",v->go(1));
+        section("基础权限");permissions(u.card(page,8));
+        section("系统后台管理");group=u.card(page,8);
+        boolean exempt=getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        pair(group,"电池优化",exempt?"已豁免":"未豁免",v->batterySettings());
+        String limit=Build.VERSION.SDK_INT<28?"请手动确认":getSystemService(ActivityManager.class).isBackgroundRestricted()?"受限":"未报告限制";
+        pair(group,"后台活动",limit,v->settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
+        toggle(group,"重启或更新后恢复",ClockRecovery.enabled(this),
+            (v,on)->prefs.edit().putBoolean(ClockRecovery.AFTER_REBOOT,on).apply());
+        note("系统回收后会请求重建，恢复时机由系统决定。此开关仅控制重启或更新后恢复此前开启的悬浮钟，手动停止优先。");
+        section("vivo · OriginOS 6 手动检查");group=u.card(page,8);
+        pair(group,"后台耗电管理","查看指引",v->guide("后台耗电管理",
+            "请在系统设置中搜索「后台耗电管理」或「后台高耗电」，找到刻度悬浮钟。如需保持运行，选择允许后台运行或不限制。允许后可能增加耗电。",true));
+        pair(group,"自启动","查看指引",v->guide("自启动",
+            "在系统设置或 i 管家中搜索「自启动」，找到刻度悬浮钟并允许。如果需要重启后恢复，还要打开本页的「重启或更新后恢复」。",true));
+        pair(group,"最近任务锁定","查看指引",v->guide("最近任务锁定",
+            "打开最近任务，找到刻度悬浮钟卡片，查看卡片菜单或下拉卡片，若有锁定选项可开启。平板横屏或多窗口下请先回到完整的最近任务视图。锁定只减少一键清理的影响。",false));
+        note("手机和平板的菜单可能不同。上述三项需要手动确认，系统电池优化状态不能替代厂商设置。");
+        section("运行诊断");group=u.card(page,8);
+        pair(group,"最近启动",RunDiagnostics.lastStart(this),null);
+        pair(group,"进程退出原因","查看记录",v->guide("系统进程退出记录",RunDiagnostics.exits(this)+
+            "\n\n这是系统记录的应用进程退出，不一定代表悬浮服务被杀。系统可能没有提供完整原因。",false));
+        pair(group,"服务事件","最近 12 条",v->{
+            String log=RunDiagnostics.history(this);guide("服务事件",log.isEmpty()?"暂无记录":log,false);
+        });
+        pair(group,"复制诊断摘要","预览",v->report());
+        note("诊断只保存在本机，不包含应用使用明细。出现中断时可复制摘要并附上当时的操作。长时间运行不代表期间一直在计时。");
+    }
+    private void guide(String title,String message,boolean open){
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("关闭",null);
+        if(open)dialog.setPositiveButton("打开系统设置",(d,w)->{
+            try{startActivity(new Intent(Settings.ACTION_SETTINGS));}
+            catch(ActivityNotFoundException | SecurityException e){Toast.makeText(this,"请手动打开系统设置",Toast.LENGTH_SHORT).show();}
+        });
+        dialog.show();
+    }
+    private void report(){
+        String text=RunDiagnostics.report(this);
+        new AlertDialog.Builder(this).setTitle("诊断摘要预览").setMessage(text).setNegativeButton("取消",null)
+            .setPositiveButton("复制",(d,w)->{
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("刻度诊断",text));
+                if(Build.VERSION.SDK_INT<33)Toast.makeText(this,"诊断摘要已复制",Toast.LENGTH_SHORT).show();
+            }).show();
+    }
+    private void batterySettings(){
+        try{startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+        catch(ActivityNotFoundException | SecurityException e){settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);}
+    }
+    private void stopClock(){
+        RunDiagnostics.event(this,ClockService.running?"应用内手动停止":"取消等待恢复");
+        ClockRecovery.stopped(this);
+        stopService(new Intent(this,ClockService.class));
+        render(false);
+    }
     private void startOrStop(){
-        if(ClockService.running){stopService(new Intent(this,ClockService.class));return;}
+        if(ClockService.running){stopClock();return;}
         if(!Settings.canDrawOverlays(this)){settings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);return;}
         if(!ClockService.allowed(this)){settings(Settings.ACTION_USAGE_ACCESS_SETTINGS);return;}
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
@@ -291,10 +374,16 @@ public class MainActivity extends Activity {
             getPreferences(0).edit().putBoolean("asked",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},1);
         }else launch();
     }
-    private void launch(){startForegroundService(new Intent(this,ClockService.class));moveTaskToBack(true);}
+    private void launch(){
+        try{startForegroundService(new Intent(this,ClockService.class));moveTaskToBack(true);}
+        catch(IllegalStateException | SecurityException e){
+            RunDiagnostics.event(this,"系统未允许启动服务");
+            Toast.makeText(this,"系统限制了前台服务，请检查后台运行设置",Toast.LENGTH_LONG).show();
+        }
+    }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] result){super.onRequestPermissionsResult(code,perms,result);if(code==1)launch();}
     private void settings(String action){
         try{startActivity(new Intent(action,Uri.parse("package:"+getPackageName())));}
-        catch(ActivityNotFoundException ex){try{startActivity(new Intent(action));}catch(ActivityNotFoundException e){Toast.makeText(this,"请在系统设置中搜索相应权限",Toast.LENGTH_LONG).show();}}
+        catch(ActivityNotFoundException | SecurityException ex){try{startActivity(new Intent(action));}catch(ActivityNotFoundException | SecurityException e){Toast.makeText(this,"请在系统设置中搜索相应权限",Toast.LENGTH_LONG).show();}}
     }
 }
