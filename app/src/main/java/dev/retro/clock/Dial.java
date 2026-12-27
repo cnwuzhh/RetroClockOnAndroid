@@ -10,6 +10,7 @@ import android.content.res.ColorStateList;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.FrameLayout;
 import java.time.LocalTime;
 import java.util.Locale;
@@ -17,6 +18,9 @@ import java.util.Locale;
 final class Dial extends FrameLayout {
     static final int QUICK_MINUTES=10;
     final Button avoid;
+    final ImageButton bell;
+    private boolean ringing,reduce;
+    private static final int GOLD=0xffffd79d;
     private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private static final int INK=0xffdeffdb;
     private static final int[] MASK={63,6,91,79,102,109,125,7,127,111};
@@ -40,20 +44,27 @@ final class Dial extends FrameLayout {
         setWillNotDraw(false);
         float density=getResources().getDisplayMetrics().density;
         avoid=new Button(c);
-        avoid.setText("避让\n"+QUICK_MINUTES+"分");
-        avoid.setContentDescription("暂停显示 "+QUICK_MINUTES+" 分钟，继续计时");
-        avoid.setAllCaps(false);avoid.setStateListAnimator(null);
-        avoid.setTypeface(Typeface.DEFAULT_BOLD);avoid.setGravity(Gravity.CENTER);
-        avoid.setTextSize(TypedValue.COMPLEX_UNIT_DIP,11);avoid.setTextColor(0xffffda9e);
+        avoid.setText("避让"+QUICK_MINUTES+"分");
+        avoid.setContentDescription("暂停显示 10 分钟，继续计时");
+        avoid.setAllCaps(false);avoid.setStateListAnimator(null);avoid.setMinHeight(0);avoid.setMinWidth(0);avoid.setMaxLines(1);
+        avoid.setGravity(Gravity.CENTER);avoid.setTypeface(Typeface.DEFAULT);
+        avoid.setTextSize(TypedValue.COMPLEX_UNIT_DIP,9.5f);avoid.setTextColor(0xcce0eee5);
         avoid.setIncludeFontPadding(false);avoid.setPadding(0,0,0,0);
-        GradientDrawable face=new GradientDrawable();face.setColor(0xe529322f);
-        face.setStroke(Math.max(1,Math.round(density)),0xb3ffcb85);face.setCornerRadius(10*density);
-        avoid.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66ffdd99),
-                new InsetDrawable(face,Math.round(3*density)),null));
+        GradientDrawable chip=new GradientDrawable();chip.setColor(0x40061210);chip.setCornerRadius(7*density);
+        avoid.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+            new InsetDrawable(chip,Math.round(3*density),Math.round(5*density),Math.round(3*density),Math.round(5*density)),null));
+        FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(Math.round(54*density),Math.round(26*density),Gravity.TOP|Gravity.RIGHT);
+        corner.rightMargin=Math.round(3*density);addView(avoid,corner);
+        bell=new ImageButton(c);bell.setColorFilter(GOLD);bell.setStateListAnimator(null);
+        bell.setImageResource(R.drawable.bowl);bell.setContentDescription("敲响静心钟");
+        int pad=Math.round(12*density);bell.setPadding(pad,pad,pad,pad);
+        GradientDrawable face=new GradientDrawable();face.setColor(0x38ffdc99);face.setShape(GradientDrawable.OVAL);
+        bell.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66ffdd99),
+            new InsetDrawable(face,Math.round(6*density)),null));
         int size=Math.round(48*density);
         FrameLayout.LayoutParams button=new FrameLayout.LayoutParams(size,size,Gravity.BOTTOM|Gravity.RIGHT);
         button.rightMargin=Math.round(5*density);button.bottomMargin=Math.round(3*density);
-        addView(avoid,button);
+        addView(bell,button);
         bar.moveTo(0,0); bar.lineTo(1.6f,-1.45f); bar.lineTo(10.4f,-1.45f);
         bar.lineTo(12,0); bar.lineTo(10.4f,1.45f); bar.lineTo(1.6f,1.45f); bar.close();
         p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));
@@ -90,20 +101,44 @@ final class Dial extends FrameLayout {
         }
         c.restore();
     }
+    void updateBell(){
+        boolean on=BellService.active();
+        android.content.SharedPreferences prefs=BellService.prefs(getContext());
+        reduce=prefs.getBoolean(BellService.REDUCE,false)||!android.animation.ValueAnimator.areAnimatorsEnabled();
+        bell.setVisibility(prefs.getBoolean(BellService.SHORTCUT,true)?VISIBLE:GONE);
+        if(on!=ringing){
+            ringing=on;
+            bell.setImageResource(on?R.drawable.silence:R.drawable.bowl);
+            bell.setContentDescription(on?"淡停钟声":"敲响静心钟");
+        }
+        invalidate();
+    }
+    private void waves(Canvas canvas){
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.3f);
+        for(int i=0;i<2;i++){
+            float f=reduce?.35f+i*.5f:((BellService.elapsed()+i*1700)%3400)/3400f;
+            p.setColor(GOLD);p.setAlpha((int)(210*(1-f)));canvas.drawCircle(34,98,5+15*f,p);
+        }
+        p.setStyle(Paint.Style.FILL);text(canvas,"回 响 中",64,102,12,GOLD);
+        if(!reduce&&isShown())postInvalidateDelayed(50);
+    }
     @Override protected void onDraw(Canvas c){
         c.save();
         c.scale(getWidth()/212f,getHeight()/126f);
         box(c,0,0,212,126,14,backgroundColor());
         box(c,12,10,17,15,2.5f,0xffffaf6a);
-        p.setTextSize(11);
-        String name=TextUtils.ellipsize(label,p,104,TextUtils.TruncateAt.END).toString();
-        text(c,name,22,17,11,INK);
+
         String visits="今日 "+count+" 次";
         p.setTextSize(10);
-        text(c,visits,199-p.measureText(visits),17,10,0xffffcb96);
+        float visitX=152-p.measureText(visits);
+        text(c,visits,visitX,17,10,0xffffcb96);
+        p.setTextSize(11);
+        String name=TextUtils.ellipsize(label,p,Math.max(0,visitX-29),TextUtils.TruncateAt.END).toString();
+        text(c,name,22,17,11,INK);
         digits(c,LocalTime.now().toSecondOfDay(),seconds?24:54,28,1.2f,seconds?6:4);
         box(c,13,71,199,72,0,0x50deffdb);
-        if(details){
+        if(ringing&&bell.getVisibility()==VISIBLE)waves(c);
+        else if(details){
             text(c,"最长",13,92,11,INK);
             digits(c,longest/1000,57,77,.67f,6);
             text(c,"占比",13,115,11,INK);

@@ -185,7 +185,7 @@ public class ClockServiceTest {
         int w=Math.round(212*density),h=Math.round(126*density);
         d.measure(android.view.View.MeasureSpec.makeMeasureSpec(w,android.view.View.MeasureSpec.EXACTLY),android.view.View.MeasureSpec.makeMeasureSpec(h,android.view.View.MeasureSpec.EXACTLY));
         d.layout(0,0,w,h);
-        float x=183*density,y=99*density;
+        float x=183*density,y=13*density;
         touch(d,0,x,y);touch(d,2,x-36*density,y);touch(d,1,x-36*density,y);
         shadowOf(Looper.getMainLooper()).idle();assertEquals(0,policy.pause());assertFalse(d.details);
         touch(d,0,x,y);touch(d,1,x,y);shadowOf(Looper.getMainLooper()).idle();

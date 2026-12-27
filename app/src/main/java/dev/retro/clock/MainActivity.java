@@ -20,6 +20,8 @@ public class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private SharedPreferences prefs,usage;
     private LinearLayout root,page,nav;
+    private BellPage bellPage;
+    private static final int BELL=3;
     private ScrollView scroll;
     private Button check;
     private Updater updater;
@@ -52,6 +54,7 @@ public class MainActivity extends Activity {
         catch(RuntimeException e){android.util.Log.w("Clock","Exit history unavailable",e);}
         setTheme(night()?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         if(state!=null){avoidance=state.getBoolean("avoidance");health=state.getBoolean("health");tab=state.getInt("tab");selected=state.getString("selected");byCount=state.getBoolean("byCount");}
+        else if(getIntent().getBooleanExtra("bell",false))tab=BELL;
         else if(getIntent().getBooleanExtra("clock",false))tab=1;
         check=new Button(this);check.setAllCaps(false);check.setOnClickListener(v->updater.check(true));
         updater=new Updater(this,check);
@@ -69,16 +72,16 @@ public class MainActivity extends Activity {
         b.putBoolean("avoidance",avoidance);b.putBoolean("health",health);b.putInt("tab",tab);b.putBoolean("byCount",byCount);b.putString("selected",selected);super.onSaveInstanceState(b);
     }
     @Override protected void onNewIntent(Intent intent){
-        super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("clock",false))go(1);
+        super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("bell",false))go(BELL);else if(intent.getBooleanExtra("clock",false))go(1);
     }
     @Override public void onBackPressed(){if(health||avoidance)go(tab);else if(selected!=null||tab!=0)go(0);else super.onBackPressed();}
     @Override protected void onResume(){super.onResume();render(false);updater.resume();handler.postDelayed(this::tick,1000);}
     @Override protected void onPause(){handler.removeCallbacksAndMessages(null);updater.pause();super.onPause();}
     private void tick(){
-        if(preview!=null)preview.invalidate();
+        if(preview!=null)preview.updateBell();
         if(uptime!=null&&ClockService.running)uptime.setText(ClockService.uptime());
-        if(lastPause!=overlay.pause() || wasRunning!=ClockService.running || !model.meter.day.equals(ClockService.today()) ||
-                (tab==0 && !snapshot.equals(usage.getAll())))render(false);
+        if(tab!=BELL && (lastPause!=overlay.pause() || wasRunning!=ClockService.running || !model.meter.day.equals(ClockService.today()) ||
+                (tab==0 && !snapshot.equals(usage.getAll()))))render(false);
         handler.postDelayed(this::tick,1000);
     }
     private void go(int destination){health=false;avoidance=false;tab=destination;selected=null;render(true);}
@@ -86,9 +89,19 @@ public class MainActivity extends Activity {
     private void render(boolean reset){
         int y=reset?0:scroll.getScrollY();
         u=new Ui(this,night());
-        Window w=getWindow();w.setStatusBarColor(u.bg);w.setNavigationBarColor(u.bg);
-        w.getDecorView().setSystemUiVisibility(u.dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        root.setBackgroundColor(u.bg);
+        if(bellPage!=null){root.removeView(bellPage);bellPage=null;}
+        scroll.setVisibility(tab==BELL?View.GONE:View.VISIBLE);
+        if(tab==BELL){
+            bellPage=new BellPage(this,u,()->render(false));
+            root.addView(bellPage,0,new LinearLayout.LayoutParams(-1,0,1));
+        }
+        int background=tab==BELL?bellPage.bg:u.bg;
+        int highlight=tab==BELL?bellPage.accent:u.accent;
+        int secondary=tab==BELL?bellPage.soft:u.muted;
+        boolean dark=tab==BELL?background!=0xffeef7ff:u.dark;
+        Window w=getWindow();w.setStatusBarColor(background);w.setNavigationBarColor(background);
+        w.getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        root.setBackgroundColor(background);
         int side=(health||avoidance)?Math.max(21,(getResources().getConfiguration().screenWidthDp-620)/2):21;
         page.setPadding(u.dp(side),u.dp(6),u.dp(side),u.dp(16));
         if(check.getParent()!=null)((ViewGroup)check.getParent()).removeView(check);
@@ -96,15 +109,17 @@ public class MainActivity extends Activity {
         lastPause=overlay.pause();
         snapshot=usage.getAll();model=new Dashboard(ClockService.today(),snapshot);wasRunning=ClockService.running;
         if(selected!=null&&!model.apps.contains(selected))selected=null;
-        if(avoidance)avoidancePage();else if(health)healthPage();else if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else home();
-        String[] tabs={"统计","悬浮钟","设置"};int[] icons={R.drawable.stats,R.drawable.display,R.drawable.sliders};
-        GradientDrawable edge=u.round(u.line,0);nav.setBackground(edge);nav.setPadding(0,1,0,0);
-        for(int i=0;i<3;i++){
-            int pos=i,color=tab==i?u.accent:u.muted;
-            LinearLayout item=u.stack();item.setGravity(Gravity.CENTER);item.setMinimumHeight(u.dp(68));item.setBackgroundColor(u.bg);
+        if(avoidance)avoidancePage();else if(health)healthPage();else if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else if(tab==0)home();
+        String[] tabs={"统计","静心","悬浮钟","设置"};
+        int[] icons={R.drawable.stats,R.drawable.bowl,R.drawable.display,R.drawable.sliders};
+        int[] destinations={0,BELL,1,2};
+        GradientDrawable edge=u.round(tab==BELL?background:u.line,0);nav.setBackground(edge);nav.setPadding(0,1,0,0);
+        for(int i=0;i<tabs.length;i++){
+            int pos=destinations[i],color=tab==pos?highlight:secondary;
+            LinearLayout item=u.stack();item.setGravity(Gravity.CENTER);item.setMinimumHeight(u.dp(68));item.setBackgroundColor(background);
             item.addView(u.icon(icons[i],color),u.dp(22),u.dp(22));
-            u.add(item,u.text(tabs[i],12,color,tab==i),-2,-2,0,4);
-            item.setOnClickListener(v->go(pos));item.setSelected(tab==i);u.fill(nav,item);
+            u.add(item,u.text(tabs[i],12,color,tab==pos),-2,-2,0,4);
+            item.setOnClickListener(v->go(pos));item.setSelected(tab==pos);u.fill(nav,item);
         }
         scroll.post(()->scroll.scrollTo(0,y));
     }
@@ -242,6 +257,8 @@ public class MainActivity extends Activity {
         preview.elapsed=1396000;preview.total=5160000;preview.count=12;preview.longest=1920000;preview.share=42;
         preview.transparency=prefs.getInt("transparency",Dial.DEFAULT_TRANSPARENCY);
         preview.details=prefs.getBoolean("details",false);preview.seconds=prefs.getBoolean("seconds",true);
+        preview.updateBell();
+        preview.bell.setOnClickListener(BellService::toggle);
         preview.avoid.setContentDescription("预览：避让 10 分钟");
         preview.avoid.setOnClickListener(v->Toast.makeText(this,"预览模式：在实际悬浮钟上轻触可避让 10 分钟",Toast.LENGTH_SHORT).show());
         preview.setOnClickListener(v->mode(!preview.details));preview.setContentDescription("切换表盘预览");
@@ -272,7 +289,7 @@ public class MainActivity extends Activity {
         toggle(group,"显示时钟秒数",preview.seconds,(button,on)->{
             prefs.edit().putBoolean("seconds",on).apply();preview.seconds=on;preview.invalidate();
         });
-        note("轻触悬浮表盘右下角可避让 10 分钟，期间继续计时。拖动移位，轻触其他区域切换统计，长按打开菜单。预览使用示例数据。");
+        note("右上角避让 10 分钟，右下角轻触敲钟、再触淡停。拖动移位，轻触空白处切换统计，长按打开菜单。预览数据仅供示意。");
         group=u.card(page,10);
         if(wasRunning)pauseRow(group);
         avoidanceRow(group);
@@ -414,6 +431,7 @@ public class MainActivity extends Activity {
         catch(ActivityNotFoundException | SecurityException e){settings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);}
     }
     private void stopClock(){
+        BellService.stopPlayback();
         RunDiagnostics.event(this,ClockService.running?"应用内手动停止":"取消等待恢复");
         ClockRecovery.stopped(this);
         stopService(new Intent(this,ClockService.class));

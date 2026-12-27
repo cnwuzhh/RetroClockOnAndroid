@@ -34,6 +34,7 @@ public class ClockService extends Service {
     private String top,activity;
     private boolean attached, listening, stopping;
     private final Runnable poll=this::tick;
+    private final Runnable bellState=()->{if(dial!=null)dial.updateBell();};
     private final BroadcastReceiver screen=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             handler.removeCallbacks(poll);
@@ -94,6 +95,7 @@ public class ClockService extends Service {
         RunDiagnostics.event(this,reason);
         stopping=true;
         handler.removeCallbacks(poll);
+        BellService.stopPlayback();
         ClockRecovery.stopped(this);
         detach();
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -147,6 +149,7 @@ public class ClockService extends Service {
         dial.setVisibility(View.GONE);
         // No window is registered until the current foreground app has been checked.
         gestures();running=true;
+        BellService.observe(bellState);
         IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON); filter.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screen,filter); listening=true;
@@ -200,7 +203,8 @@ public class ClockService extends Service {
             policy.pauseMinutes(Dial.QUICK_MINUTES);
             tick();
         });
-        // Both targets can drag the overlay. A drag must never trigger either click.
+        dial.bell.setOnClickListener(v->{if(attached&&!stopping)BellService.toggle(v);});
+        // All targets can drag the overlay. A drag must never trigger either click.
         View.OnTouchListener move=new View.OnTouchListener(){
             float x,y; int left,up; boolean drag;
             public boolean onTouch(View v,MotionEvent e){
@@ -219,8 +223,10 @@ public class ClockService extends Service {
                 return false;
             }
         };
+        dial.setMotionEventSplittingEnabled(false);
         dial.setOnTouchListener(move);
         dial.avoid.setOnTouchListener(move);
+        dial.bell.setOnTouchListener(move);
     }
     // Re-read a short overlap for delayed event delivery. A pause for the old activity
     // must not clear a newer activity that has already resumed.
@@ -301,9 +307,10 @@ public class ClockService extends Service {
         dial.count=meter.counts.getOrDefault(meter.app,0L);
         dial.longest=meter.longest.getOrDefault(meter.app,0L);
         dial.share=meter.share(meter.app);
-        dial.invalidate();
+        dial.updateBell();
     }
     @Override public void onDestroy(){
+        BellService.unobserve(bellState);
         handler.removeCallbacksAndMessages(null);
         if(listening) unregisterReceiver(screen);
         detach();
