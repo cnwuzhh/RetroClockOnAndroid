@@ -37,8 +37,10 @@ public class BellTest {
     }
     @After public void cleanup(){BellService.stopPlayback();if(controller!=null)controller.destroy();}
     private void advance(long ms){shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms));}
-    private BellService play(){
-        assertTrue(BellService.audible(app));BellService.toggle(new View(app));
+    private BellService play(){return play(false);}
+    private BellService play(boolean home){
+        assertTrue(BellService.audible(app));
+        if(home)BellService.strikeFromHome(new View(app));else BellService.toggle(new View(app));
         Intent launch=shadowOf(app).getNextStartedService();assertNotNull(launch);
         assertEquals(BellService.class.getName(),launch.getComponent().getClassName());
         controller=Robolectric.buildService(BellService.class).create();BellService s=controller.get();
@@ -59,10 +61,11 @@ public class BellTest {
     }
     @Test public void focusDeniedNoPlayback(){
         shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED);
-        BellService s=play();assertFalse(BellService.active());assertTrue(shadowOf(s).isStoppedBySelf());
+        BellService s=play(true);assertFalse(BellService.active());assertTrue(shadowOf(s).isStoppedBySelf());
+        assertFalse(BellService.prefs(app).contains("glyphBag"));
     }
     @Test public void respectQuietAndCall(){
-        BellService.level(app,0);BellService.toggle(new View(app));assertNull(shadowOf(app).getNextStartedService());
+        BellService.level(app,0);BellService.strikeFromHome(new View(app));assertFalse(BellService.prefs(app).contains("glyphBag"));assertNull(shadowOf(app).getNextStartedService());
         BellService.level(app,30);notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE);
         assertFalse(BellService.audible(app));notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL);
         audio.setRingerMode(AudioManager.RINGER_MODE_SILENT);assertFalse(BellService.audible(app));
@@ -153,9 +156,54 @@ public class BellTest {
             }
             advance(20);Intent launch=shadowOf(app).getNextStartedService();assertNotNull(launch);
             controller=Robolectric.buildService(BellService.class).create();controller.get().onStartCommand(launch,0,1);advance(30);
-            assertTrue(BellService.active());assertEquals("淡停钟声",d.bell.getContentDescription());
+            assertTrue(BellService.active());assertNull(BellService.impression());assertEquals("淡停钟声",d.bell.getContentDescription());
             d.avoid.performClick();assertNull(d.getParent());assertTrue(BellService.active());
             s.onStartCommand(new Intent("stop"),0,2);assertFalse(BellService.active());
         }finally{clock.destroy();}
+    }
+
+    @Test public void randomRoundsAcrossScenes(){
+        SharedPreferences prefs=BellService.prefs(app);
+        int last=-1,seen=0;int[] previous={-1,-1,-1},colors=new int[3];
+        for(int i=0;i<240;i++){
+            int k=i%3;prefs.edit().putInt(BellService.SCENE,k).apply();
+            Impression x=Impression.next(prefs);
+            assertEquals(k,x.scene);assertNotEquals(last,x.glyph);assertNotEquals(previous[k],x.palette);
+            last=x.glyph;previous[k]=x.palette;seen|=1<<x.glyph;colors[k]|=1<<x.palette;
+            if(i%6==5){assertEquals(63,seen);seen=0;}
+            if(i/3%4==3){assertEquals(15,colors[k]);colors[k]=0;}
+        }
+        assertFalse(prefs.contains(BellService.TONE));
+    }
+    @Test public void homeStrikeSurvivesRecreationAndEndsBeforeAudio(){
+        org.robolectric.android.controller.ActivityController<MainActivity> screen=Robolectric.buildActivity(MainActivity.class).setup();
+        View root=screen.get().getWindow().getDecorView();
+        assertTrue(find(root,"敲响颂钵").performClick());Intent intent=shadowOf(app).getNextStartedService();
+        assertTrue(intent.getBooleanExtra("fromHome",false));
+        controller=Robolectric.buildService(BellService.class).create();controller.get().onStartCommand(intent,0,1);advance(80);
+        Impression pick=BellService.impression();assertNotNull(pick);
+        assertEquals(View.VISIBLE,((StillnessView)ReflectionHelpers.getField(screen.get(),"stillness")).getVisibility());
+        int mask=BellService.prefs(app).getInt("glyphBag",-1);assertEquals(5,Integer.bitCount(mask));
+        screen.recreate();advance(100);
+        StillnessView view=ReflectionHelpers.getField(screen.get(),"stillness");
+        assertSame(pick,ReflectionHelpers.getField(view,"choice"));assertSame(pick,BellService.impression());
+        assertEquals(mask,BellService.prefs(app).getInt("glyphBag",-1));
+        advance(19000);assertTrue(BellService.active());assertEquals(View.GONE,view.getVisibility());
+        screen.pause().stop().destroy();
+    }
+    @Test public void tapOnInkFadesWithoutRedrawing(){
+        MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();play(true);
+        StillnessView layer=ReflectionHelpers.getField(a,"stillness");assertEquals(View.VISIBLE,layer.getVisibility());
+        int mask=BellService.prefs(app).getInt("glyphBag",-1);
+        assertTrue(layer.performClick());advance(900);assertFalse(BellService.active());
+        assertEquals(View.GONE,layer.getVisibility());assertEquals(mask,BellService.prefs(app).getInt("glyphBag",-1));
+    }
+    @Test public void disabledCalligraphyKeepsSound(){
+        BellService.prefs(app).edit().putBoolean(Impression.ENABLED,false).apply();play(true);
+        assertTrue(BellService.active());assertNull(BellService.impression());assertFalse(BellService.prefs(app).contains("glyphBag"));
+    }
+    @Test public void reducedMotionSkipsCalligraphy(){
+        BellService.prefs(app).edit().putBoolean(BellService.REDUCE,true).apply();play(true);
+        assertTrue(BellService.active());assertNull(BellService.impression());assertFalse(BellService.prefs(app).contains("glyphBag"));
     }
 }

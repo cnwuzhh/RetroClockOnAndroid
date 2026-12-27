@@ -164,12 +164,15 @@ public class ClockServiceTest {
         assertEquals(0,policy.pause());assertNotNull(dial(s).getParent());
         policy.choose(4);policy.unlocked();assertEquals(OverlayPolicy.MANUAL,policy.pause());
     }
-    @Test public void longPressOffersQuickPause(){
+    @Test public void longPressOpensHomeWithoutPausingOrPlaying(){
         ClockService s=create();s.onStartCommand(new Intent(),0,1);
-        assertTrue(dial(s).performLongClick());
-        AlertDialog dialog=ReflectionHelpers.getField(s,"menu");assertNotNull(dialog);assertTrue(dialog.isShowing());
-        dialog.getListView().performItemClick(null,0,0);shadowOf(Looper.getMainLooper()).idle();
-        assertFalse(dialog.isShowing());assertNull(dial(s).getParent());assertTrue(new OverlayPolicy(app).pause()>0);
+        for(android.view.View target:new android.view.View[]{dial(s),dial(s).bell,dial(s).avoid}){
+            assertTrue(target.performLongClick());
+            Intent open=shadowOf(app).getNextStartedActivity();assertNotNull(open);
+            assertTrue(open.getBooleanExtra("bell",false));assertEquals(MainActivity.class.getName(),open.getComponent().getClassName());
+            assertTrue((open.getFlags()&Intent.FLAG_ACTIVITY_NEW_TASK)!=0);
+            assertEquals(0,new OverlayPolicy(app).pause());assertFalse(BellService.active());
+        }
     }
 
     private void touch(Dial d,int action,float x,float y){

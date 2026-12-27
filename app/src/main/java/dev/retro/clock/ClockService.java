@@ -16,7 +16,6 @@ public class ClockService extends Service {
     static boolean running;
     static final String HIDE="dev.retro.clock.HIDE", SHOW="dev.retro.clock.SHOW";
     private OverlayPolicy policy;
-    private AlertDialog menu;
     private String lastNotice;
     private boolean lastPause;
     private static long startedElapsed;
@@ -117,7 +116,7 @@ public class ClockService extends Service {
         boolean manual=pause!=0;
         String detail=locked?"锁屏期间暂停计时":avoiding&&!policy.count()?"避让期间不计时":"后台统计中";
         String text=manual?OverlayPolicy.describe(pause)+" · "+detail:
-                locked?detail:avoiding?"正在自动避让 · "+detail:"轻触切换计时 / 统计，长按打开快捷菜单";
+                locked?detail:avoiding?"正在自动避让 · "+detail:"轻触切换计时 / 统计，长按进入静心";
         if(text.equals(lastNotice)&&manual==lastPause)return;
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class)
             .putExtra("clock",true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -163,7 +162,6 @@ public class ClockService extends Service {
     }
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c); if(attached)clamp();}
     private void detach(){
-        if(menu!=null){menu.dismiss();menu=null;}
         if(!attached)return;
         attached=false;
         dial.setVisibility(View.GONE);
@@ -174,30 +172,21 @@ public class ClockService extends Service {
         clamp();dial.setVisibility(View.VISIBLE);
         wm.addView(dial,params);attached=true;
     }
-    private void openSettings(){
-        startActivity(new Intent(this,MainActivity.class).putExtra("clock",true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
-    }
-    private void quickMenu(){
-        if(menu!=null||!attached)return;
-        String[] choices=java.util.Arrays.copyOf(OverlayPolicy.CHOICES,OverlayPolicy.CHOICES.length+2);
-        choices[choices.length-2]="完全停止";choices[choices.length-1]="打开悬浮钟设置";
-        boolean night=Dashboard.dark(ui.getInt("theme",0),(getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
-        menu=new AlertDialog.Builder(this,night?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle("刻度悬浮钟").setItems(choices,(d,i)->{
-                d.dismiss();
-                if(i<OverlayPolicy.CHOICES.length){policy.choose(i);tick();}
-                else if(i==choices.length-2)finishClock("快捷菜单手动停止");
-                else openSettings();
-            }).setNegativeButton("取消",null).create();
-        menu.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-        menu.setOnDismissListener(d->{if(menu==d)menu=null;});
-        try{menu.show();}
-        catch(WindowManager.BadTokenException | SecurityException denied){menu=null;openSettings();}
+    private boolean openHome(View source){
+        if(!attached||stopping)return true;
+        try{
+            startActivity(new Intent(this,MainActivity.class).putExtra("bell",true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        }catch(ActivityNotFoundException | SecurityException e){
+            Toast.makeText(this,"请从桌面打开刻度悬浮钟",Toast.LENGTH_SHORT).show();
+        }
+        return true;
     }
     private void gestures(){
         dial.setOnClickListener(v->{dial.details=!dial.details; ui.edit().putBoolean("details",dial.details).apply(); display();});
-        dial.setOnLongClickListener(v->{quickMenu();return true;});
+        dial.setOnLongClickListener(this::openHome);
+        dial.avoid.setOnLongClickListener(this::openHome);
+        dial.bell.setOnLongClickListener(this::openHome);
         dial.avoid.setOnClickListener(v->{
             if(stopping||!attached||!ClockRecovery.requested(this))return;
             policy.pauseMinutes(Dial.QUICK_MINUTES);

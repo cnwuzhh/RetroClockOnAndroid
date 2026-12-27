@@ -24,6 +24,9 @@ public final class BellService extends Service {
     private static long started;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private MediaPlayer player;
+    private Impression impression;
+    static Impression impression(){return current==null?null:current.impression;}
+    static void dismissImpression(){if(current!=null)current.impression=null;}
     private AudioManager audio;
     private AudioFocusRequest focus;
     private boolean listening,prepared,fading;
@@ -56,14 +59,16 @@ public final class BellService extends Service {
         pending=false;
         if(current!=null)current.finish();
     }
-    static void toggle(View v){
+    static void toggle(View v){toggle(v,false);}
+    static void strikeFromHome(View v){toggle(v,true);}
+    private static void toggle(View v,boolean fromHome){
         if(current!=null){current.fade();return;}
         if(pending){pending=false;return;}
         Context c=v.getContext().getApplicationContext();
         if(!audible(c)){quiet(c);return;}
         pending=true;
         try{
-            c.startForegroundService(new Intent(c,BellService.class).setAction(PLAY));
+            c.startForegroundService(new Intent(c,BellService.class).setAction(PLAY).putExtra("fromHome",fromHome));
             if(prefs(c).getBoolean(HAPTIC,false))v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         }catch(IllegalStateException | SecurityException e){
             pending=false;Toast.makeText(c,"系统限制后台播放，请打开静心页敲响",Toast.LENGTH_SHORT).show();
@@ -116,6 +121,10 @@ public final class BellService extends Service {
                 if(!audible(this)){finish();return;}
                 try{
                     prepared=true;started=SystemClock.elapsedRealtime();applyVolume();mp.start();
+                    if(intent.getBooleanExtra("fromHome",false)&&prefs(this).getBoolean(Impression.ENABLED,true)
+                            &&!prefs(this).getBoolean(REDUCE,false)&&android.animation.ValueAnimator.areAnimatorsEnabled()){
+                        impression=Impression.next(prefs(this));changed();
+                    }
                 }catch(IllegalStateException e){finish();}
             });
             current=this;started=SystemClock.elapsedRealtime();changed();
@@ -145,6 +154,7 @@ public final class BellService extends Service {
     private void fade(){
         if(!prepared){finish();return;}
         if(fading)return;
+        if(impression!=null){impression=null;changed();}
         fading=true;fadeStart=SystemClock.elapsedRealtime();fadeStep();
     }
     private void fadeStep(){
@@ -157,7 +167,7 @@ public final class BellService extends Service {
         if(listening){unregisterReceiver(unplugged);listening=false;}
         if(player!=null){player.release();player=null;}
         if(focus!=null){audio.abandonAudioFocusRequest(focus);focus=null;}
-        prepared=false;fading=false;fadeFactor=1;
+        impression=null;prepared=false;fading=false;fadeFactor=1;
         if(current==this){current=null;changed();}
     }
     private void finish(){release();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}

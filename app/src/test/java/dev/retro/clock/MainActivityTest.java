@@ -44,7 +44,7 @@ public class MainActivityTest {
     @Test public void themesClockAndEmptyState(){
         activity=Robolectric.buildActivity(MainActivity.class).setup().get();
         SharedPreferences ui=app.getSharedPreferences("ui",0);
-        click("切换深色");assertEquals(2,ui.getInt("theme",-1));require("切换浅色");
+        require("轻触敲响");click("统计");click("切换深色");assertEquals(2,ui.getInt("theme",-1));require("切换浅色");
         click("设置并开启悬浮钟");click("统计");
         assertTrue(ui.getBoolean("details",false));click("显示时钟秒数");assertFalse(ui.getBoolean("seconds",true));
         click("设置");click("浅色");assertEquals(1,ui.getInt("theme",-1));
@@ -78,7 +78,7 @@ public class MainActivityTest {
             .putLong("test.reader",5160000L).putLong("count:test.reader",12L)
             .putLong("test.music",60000L).putLong("count:test.music",14L).commit();
         activity=Robolectric.buildActivity(MainActivity.class).setup().get();
-        require("应用排行");require("1 小时 26 分钟");click("按时长");require("按次数");
+        click("统计");require("应用排行");require("1 小时 26 分钟");click("按时长");require("按次数");
         click("reader");require("应用详情");require("00:07:10");click("应用详情");require("应用排行");
     }
 

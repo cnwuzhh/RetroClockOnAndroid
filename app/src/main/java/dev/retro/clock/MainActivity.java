@@ -26,7 +26,9 @@ public class MainActivity extends Activity {
     private Button check;
     private Updater updater;
     private Ui u;
-    private int tab;
+    private int tab=BELL;
+    private StillnessView stillness;
+    private final Runnable updateImpression=this::showImpression;
     private String selected;
     private boolean byCount,wasRunning,health,avoidance;
     private OverlayPolicy overlay;
@@ -66,17 +68,39 @@ public class MainActivity extends Activity {
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);scroll.addView(page);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);root.addView(nav,-1,-2);
-        setContentView(root);
+        FrameLayout content=new FrameLayout(this);
+        content.addView(root,-1,-1);
+        stillness=new StillnessView(this);content.addView(stillness,-1,-1);
+        setContentView(content);
     }
     @Override protected void onSaveInstanceState(Bundle b){
         b.putBoolean("avoidance",avoidance);b.putBoolean("health",health);b.putInt("tab",tab);b.putBoolean("byCount",byCount);b.putString("selected",selected);super.onSaveInstanceState(b);
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("bell",false))go(BELL);else if(intent.getBooleanExtra("clock",false))go(1);
+        else if(Intent.ACTION_MAIN.equals(intent.getAction()))go(BELL);
     }
-    @Override public void onBackPressed(){if(health||avoidance)go(tab);else if(selected!=null||tab!=0)go(0);else super.onBackPressed();}
-    @Override protected void onResume(){super.onResume();render(false);updater.resume();handler.postDelayed(this::tick,1000);}
-    @Override protected void onPause(){handler.removeCallbacksAndMessages(null);updater.pause();super.onPause();}
+    private void showImpression(){
+        Impression choice=BellService.impression();
+        if(choice!=null&&bellPage!=null&&choice.scene==bellPage.sceneIndex()){
+            stillness.show(choice,bellPage.backdrop());
+        }else stillness.clear();
+    }
+    @Override public void onBackPressed(){
+        if(stillness.getVisibility()==View.VISIBLE){BellService.dismissImpression();stillness.clear();}
+        else if(health||avoidance)go(tab);
+        else if(selected!=null)go(0);
+        else if(tab!=BELL)go(BELL);
+        else super.onBackPressed();
+    }
+    @Override protected void onResume(){
+        super.onResume();BellService.observe(updateImpression);render(false);
+        updater.resume();handler.postDelayed(this::tick,1000);
+    }
+    @Override protected void onPause(){
+        BellService.unobserve(updateImpression);stillness.clear();
+        handler.removeCallbacksAndMessages(null);updater.pause();super.onPause();
+    }
     private void tick(){
         if(preview!=null)preview.updateBell();
         if(uptime!=null&&ClockService.running)uptime.setText(ClockService.uptime());
@@ -110,9 +134,9 @@ public class MainActivity extends Activity {
         snapshot=usage.getAll();model=new Dashboard(ClockService.today(),snapshot);wasRunning=ClockService.running;
         if(selected!=null&&!model.apps.contains(selected))selected=null;
         if(avoidance)avoidancePage();else if(health)healthPage();else if(tab==1)clockPage();else if(tab==2)settingsPage();else if(selected!=null)appPage();else if(tab==0)home();
-        String[] tabs={"统计","静心","悬浮钟","设置"};
-        int[] icons={R.drawable.stats,R.drawable.bowl,R.drawable.display,R.drawable.sliders};
-        int[] destinations={0,BELL,1,2};
+        String[] tabs={"静心","统计","悬浮钟","设置"};
+        int[] icons={R.drawable.bowl,R.drawable.stats,R.drawable.display,R.drawable.sliders};
+        int[] destinations={BELL,0,1,2};
         GradientDrawable edge=u.round(tab==BELL?background:u.line,0);nav.setBackground(edge);nav.setPadding(0,1,0,0);
         for(int i=0;i<tabs.length;i++){
             int pos=destinations[i],color=tab==pos?highlight:secondary;
@@ -121,6 +145,7 @@ public class MainActivity extends Activity {
             u.add(item,u.text(tabs[i],12,color,tab==pos),-2,-2,0,4);
             item.setOnClickListener(v->go(pos));item.setSelected(tab==pos);u.fill(nav,item);
         }
+        showImpression();
         scroll.post(()->scroll.scrollTo(0,y));
     }
     private LinearLayout title(String value){
@@ -289,7 +314,7 @@ public class MainActivity extends Activity {
         toggle(group,"显示时钟秒数",preview.seconds,(button,on)->{
             prefs.edit().putBoolean("seconds",on).apply();preview.seconds=on;preview.invalidate();
         });
-        note("右上角避让 10 分钟，右下角轻触敲钟、再触淡停。拖动移位，轻触空白处切换统计，长按打开菜单。预览数据仅供示意。");
+        note("右上角避让 10 分钟，右下角轻触敲钟、再触淡停。拖动移位，轻触空白处切换统计，长按表盘直达静心首页。预览数据仅供示意。");
         group=u.card(page,10);
         if(wasRunning)pauseRow(group);
         avoidanceRow(group);

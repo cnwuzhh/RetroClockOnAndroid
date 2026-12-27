@@ -44,11 +44,11 @@ final class BellPage extends LinearLayout {
         ImageView settings=ui.icon(R.drawable.sliders,ink);settings.setContentDescription("静心设置");
         int iconPad=ui.dp(11);settings.setPadding(iconPad,iconPad,iconPad,iconPad);
         settings.setOnClickListener(v->options());ui.add(head,settings,46,48,0,0);ui.put(this,head,0);
-        art=new SoundView();art.setOnClickListener(BellService::toggle);
+        art=new SoundView();art.setOnClickListener(BellService::strikeFromHome);
         ui.add(this,art,-1,0,1,0);
         title=ui.text("",20,ink,true);title.setGravity(Gravity.CENTER);title.setLetterSpacing(.1f);
         hint=ui.text("",14,soft,false);hint.setGravity(Gravity.CENTER);
-        title.setOnClickListener(BellService::toggle);hint.setOnClickListener(BellService::toggle);
+        title.setOnClickListener(BellService::strikeFromHome);hint.setOnClickListener(BellService::strikeFromHome);
         ui.put(this,title,0);ui.put(this,hint,5);
         int width=Math.min(540,Math.max(240,getResources().getConfiguration().screenWidthDp-20));
         LinearLayout selector=ui.row(compact?48:74);
@@ -86,6 +86,8 @@ final class BellPage extends LinearLayout {
         ui.fill(volume,slider);ui.add(volume,value,47,-2,0,0);ui.add(this,volume,width-22,-2,0,compact?0:8);
         setPadding(0,0,0,ui.dp(compact?2:14));update();
     }
+    Bitmap backdrop(){return art.image;}
+    int sceneIndex(){return scene;}
     private void chooseScene(){
         new AlertDialog.Builder(host,ui.dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
             .setTitle("静心场景").setSingleChoiceItems(SCENES,scene,(d,i)->{
@@ -93,11 +95,11 @@ final class BellPage extends LinearLayout {
             }).setNegativeButton("取消",null).show();
     }
     private void options(){
-        String[] keys={BellService.SHORTCUT,BellService.HAPTIC,BellService.REDUCE};
-        boolean[] defaults={true,false,false};boolean[] chosen=new boolean[3];
-        for(int i=0;i<3;i++)chosen[i]=prefs.getBoolean(keys[i],defaults[i]);
+        String[] keys={BellService.SHORTCUT,BellService.HAPTIC,BellService.REDUCE,Impression.ENABLED};
+        boolean[] defaults={true,false,false,true};boolean[] chosen=new boolean[keys.length];
+        for(int i=0;i<keys.length;i++)chosen[i]=prefs.getBoolean(keys[i],defaults[i]);
         new AlertDialog.Builder(host,ui.dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle("静心设置").setMultiChoiceItems(new String[]{"悬浮钟快捷敲击","敲击时轻震（跟随系统）","减少动效"},chosen,
+            .setTitle("静心设置").setMultiChoiceItems(new String[]{"悬浮钟快捷敲击","敲击时轻震（跟随系统）","减少动效（含书法）","随机书法「静」"},chosen,
                 (d,i,on)->{prefs.edit().putBoolean(keys[i],on).apply();art.invalidate();})
             .setPositiveButton("完成",null).show();
     }
@@ -121,6 +123,8 @@ final class BellPage extends LinearLayout {
 
     private final class SoundView extends View {
         private final Bitmap image;
+        private final Runnable resumeWaves=this::invalidate;
+        @Override protected void onDetachedFromWindow(){removeCallbacks(resumeWaves);super.onDetachedFromWindow();}
         private Bitmap instrument;
         private final RectF target=new RectF();
         void select(Instrument item){
@@ -157,17 +161,20 @@ final class BellPage extends LinearLayout {
                 canvas.drawBitmap(image,null,panorama,brush);
             }else canvas.drawBitmap(image,null,bounds,brush);
             if(instrument!=null)canvas.drawBitmap(instrument,null,target,brush);
-            if(BellService.active()&&!prefs.getBoolean(BellService.REDUCE,false)&&android.animation.ValueAnimator.areAnimatorsEnabled()){
-                brush.setColor(accent);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(ui.dp(1));
-                float y=target.centerY();
-                canvas.save();if(scene==1)canvas.scale(1,.36f,w*.5f,y);
-                for(int i=0;i<3;i++){
-                    float f=((BellService.elapsed()+i*2000)%6000)/6000f;
-                    brush.setAlpha((int)(130*Math.sin(Math.PI*f)*(1-f)));
-                    canvas.drawCircle(w*.5f,y,bounds.width()*(.13f+.45f*f),brush);
-                }
-                canvas.restore();postInvalidateDelayed(40);
+            if(!BellService.active()||prefs.getBoolean(BellService.REDUCE,false)||!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+            long elapsed=BellService.elapsed();
+            if(BellService.impression()!=null&&elapsed>=1860&&elapsed<16550){
+                removeCallbacks(resumeWaves);postDelayed(resumeWaves,16550-elapsed);return;
             }
+            brush.setColor(accent);brush.setStyle(Paint.Style.STROKE);brush.setStrokeWidth(ui.dp(1));
+            float y=target.centerY();
+            canvas.save();if(scene==1)canvas.scale(1,.36f,w*.5f,y);
+            for(int i=0;i<3;i++){
+                float f=((BellService.elapsed()+i*2000)%6000)/6000f;
+                brush.setAlpha((int)(130*Math.sin(Math.PI*f)*(1-f)));
+                canvas.drawCircle(w*.5f,y,bounds.width()*(.13f+.45f*f),brush);
+            }
+            canvas.restore();postInvalidateDelayed(40);
         }
     }
 }
