@@ -19,7 +19,10 @@ final class StillnessView extends View {
 
     StillnessView(Context context){
         super(context);setVisibility(GONE);setContentDescription("淡停钟声");
-        setOnClickListener(v->{if(BellService.active())BellService.toggle(v);});
+        setOnClickListener(v->{
+            if(BellService.active())BellService.toggle(v);
+            else{BellService.dismissImpression();clear();}
+        });
     }
     void show(Impression next,Bitmap backdrop){
         if(next==null||BellService.elapsed()>=END){clear();return;}
@@ -28,6 +31,7 @@ final class StillnessView extends View {
             sharp=colored(Impression.GLYPHS[next.glyph]);soft=colored(Impression.SOFT[next.glyph]);
             seal=BitmapFactory.decodeResource(getResources(),R.drawable.jing_seal);
         }
+        setContentDescription(BellService.active()?"淡停钟声":"返回静心");
         scene=backdrop;geometry(getWidth(),getHeight());setVisibility(VISIBLE);invalidate();
         // End hit-testing even when Android skips the last frame (occlusion, throttling).
         removeCallbacks(finish);postDelayed(finish,Math.max(0,END-BellService.elapsed()));
@@ -51,11 +55,12 @@ final class StillnessView extends View {
         if(w==0||h==0||choice==null)return;
         size=Math.min(w*.85f,h*.84f);
         int k=choice.scene;
-        float scale=k==2?Math.max(w/(float)scene.getWidth(),h/(float)scene.getHeight()):
-                Math.min(w/(float)scene.getWidth(),h/(float)scene.getHeight());
-        float width=scene.getWidth()*scale,height=scene.getHeight()*scale;
-        float left=(w-width)*.5f,top=(h-height)*(k==2?.15f:.5f)+(k==1?h*.15f:0);
-        landscape.set(left,top,left+width,top+height);
+        if(scene!=null){
+            float scale=Math.max(w/(float)scene.getWidth(),h/(float)scene.getHeight());
+            float width=scene.getWidth()*scale,height=scene.getHeight()*scale;
+            float left=(w-width)*.5f,top=(h-height)*.15f;
+            landscape.set(left,top,left+width,top+height);
+        }
         if(k==0)sky=new RadialGradient(w*.5f,h*.48f,Math.max(w,h)*.68f,
             new int[]{0xff29231b,0xff101717,0xff080e11},null,Shader.TileMode.CLAMP);
         else sky=new LinearGradient(0,0,0,h,k==1?new int[]{0xfff5fafc,0xffdbeaf1,0xfff6f9f7}:
@@ -77,15 +82,16 @@ final class StillnessView extends View {
         else postInvalidateDelayed(32);
     }
     void drawMoment(Canvas c,long ms){
-        float cover=ease(50,1860,ms)*(1-ease(16550,END,ms));
-        int w=getWidth(),h=getHeight(),k=choice.scene;
+        float cover=ease(1850,4450,ms)*(1-ease(16550,END,ms));
+        if(cover<=0)return;
+        int w=getWidth(),h=getHeight();
         int save=cover<1?c.saveLayerAlpha(0,0,w,h,Math.round(255*cover)):c.save();
         paint.setShader(sky);paint.setAlpha(255);c.drawRect(0,0,w,h,paint);paint.setShader(null);
-        paint.setAlpha(k==0?110:k==1?176:214);c.drawBitmap(scene,null,landscape,paint);
+        if(scene!=null){paint.setAlpha(214);c.drawBitmap(scene,null,landscape,paint);}
         if(veil!=null){paint.setAlpha(255);paint.setShader(veil);c.drawRect(0,0,w,h,paint);paint.setShader(null);}
         c.translate(w*.5f,h*.5f);c.scale(size/400,size/400);c.translate(-200,-200);
-        float fade=ease(13000,17760,ms),opacity=ease(1350,8000,ms)*(1-fade);
-        float focus=ease(2100,7950,ms)*(1-fade);
+        float fade=ease(13000,17760,ms),opacity=ease(3300,8250,ms)*(1-fade);
+        float focus=ease(3850,8250,ms)*(1-fade);
         if(opacity>0){
             paint.setAlpha(Math.round(255*opacity*(1-focus)));if(paint.getAlpha()>0)c.drawBitmap(soft,null,square,paint);
             paint.setAlpha(Math.round(255*opacity*focus));if(paint.getAlpha()>0)c.drawBitmap(sharp,null,square,paint);

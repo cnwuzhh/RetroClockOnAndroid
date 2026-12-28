@@ -206,4 +206,61 @@ public class BellTest {
         BellService.prefs(app).edit().putBoolean(BellService.REDUCE,true).apply();play(true);
         assertTrue(BellService.active());assertNull(BellService.impression());assertFalse(BellService.prefs(app).contains("glyphBag"));
     }
+
+    @Test public void stableToneIdsAfterGongRetirement(){
+        Instrument[] old={Instrument.BOWL,Instrument.TEMPLE,Instrument.CHIME,Instrument.BOWL,Instrument.CRYSTAL,Instrument.HANDPAN};
+        for(int i=0;i<old.length;i++){
+            BellService.prefs(app).edit().putInt(BellService.TONE,i).apply();
+            assertSame(old[i],Instrument.get(BellService.tone(app)));
+        }
+        assertEquals(9,Instrument.ALL.length);
+        for(Instrument item:Instrument.ALL){
+            BellService.choose(app,item);
+            assertSame(item,Instrument.stored(BellService.prefs(app).getInt(BellService.TONE,-1)));
+            assertNotNull(app.getDrawable(item.icon));
+            assertTrue(item.x>0&&item.x<1&&item.y>0&&item.y<1&&item.radius>0);
+        }
+    }
+    @Test public void qinAvoidsRepeatingPluck()throws Exception{
+        int last=0;
+        for(int i=0;i<20;i++){
+            int res=Instrument.QIN.nextSound();assertNotEquals(last,res);last=res;
+            assertTrue(res==R.raw.qin0||res==R.raw.qin1||res==R.raw.qin2);
+        }
+        for(int id:new int[]{R.raw.qin0,R.raw.qin1,R.raw.qin2}){
+            try(android.content.res.AssetFileDescriptor fd=app.getResources().openRawResourceFd(id)){
+                assertEquals(9*64000L+44,fd.getLength());
+            }
+        }
+    }
+    @Test public void shortNoteReleasesAudioButCompletesCalligraphy(){
+        BellService.choose(app,Instrument.QIN);
+        ShadowMediaPlayer.setMediaInfoProvider(source->new ShadowMediaPlayer.MediaInfo(9000,5));
+        MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+        assertNotNull(find(a.getWindow().getDecorView(),"轻拨琴弦"));
+        BellService s=play(true);Impression pick=BellService.impression();assertNotNull(pick);
+        StillnessView layer=ReflectionHelpers.getField(a,"stillness");advance(9300);
+        assertFalse(BellService.active());assertNull(ReflectionHelpers.getField(s,"player"));
+        assertNotNull(shadowOf(audio).getLastAbandonedAudioFocusRequest());
+        assertSame(pick,BellService.impression());assertEquals(View.VISIBLE,layer.getVisibility());
+        advance(9900);assertNull(BellService.impression());assertEquals(View.GONE,layer.getVisibility());
+    }
+    @Test public void swipeWrapsWithoutStartingPlayback(){
+        MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();advance(60);
+        View stage=find(a.getWindow().getDecorView(),"敲响颂钵");
+        for(int dir:new int[]{1,-1}){
+            for(int event:new int[]{0,2,1}){
+                MotionEvent m=MotionEvent.obtain(0,0,event,event==0?310:310+dir*240,180,0);
+                stage.dispatchTouchEvent(m);m.recycle();
+            }
+            assertSame(dir==1?Instrument.CHURCH:Instrument.BOWL,stage.getTag());
+            assertNull(shadowOf(app).getNextStartedService());
+        }
+    }
+    @Test public void pictureCreditsAvailableOffline(){
+        MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+        find(a.getWindow().getDecorView(),"静心设置").performClick();
+        ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_NEUTRAL).performClick();advance(50);
+        assertNotNull(find(ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView(),"图片来源与许可"));
+    }
 }

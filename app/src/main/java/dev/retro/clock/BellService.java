@@ -25,8 +25,16 @@ public final class BellService extends Service {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private MediaPlayer player;
     private Impression impression;
-    static Impression impression(){return current==null?null:current.impression;}
-    static void dismissImpression(){if(current!=null)current.impression=null;}
+    // A short note can finish before the screen effect. Retain only its selection,
+    // never the service, audio focus, wake lock or an Activity.
+    private static Impression tail;
+    static Impression impression(){
+        if(current!=null)return current.impression;
+        if(SystemClock.elapsedRealtime()-started>=StillnessView.END)tail=null;
+        return tail;
+    }
+    static boolean sounding(){return current!=null&&current.prepared;}
+    static void dismissImpression(){tail=null;if(current!=null)current.impression=null;}
     private AudioManager audio;
     private AudioFocusRequest focus;
     private boolean listening,prepared,fading;
@@ -39,15 +47,15 @@ public final class BellService extends Service {
     };
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("bell",0);}
     static int volume(Context c){return Math.max(0,Math.min(100,prefs(c).getInt(VOLUME,38)));}
-    static int tone(Context c){return Instrument.get(prefs(c).getInt(TONE,0)).ordinal();}
+    static int tone(Context c){return Instrument.stored(prefs(c).getInt(TONE,0)).ordinal();}
     static void choose(Context c,Instrument instrument){
         if(tone(c)==instrument.ordinal())return;
         stopPlayback();
-        prefs(c).edit().putInt(TONE,instrument.ordinal()).apply();
+        prefs(c).edit().putInt(TONE,instrument.id).apply();
         changed();
     }
     static boolean active(){return current!=null;}
-    static long elapsed(){return active()?Math.max(0,SystemClock.elapsedRealtime()-started):0;}
+    static long elapsed(){return active()||tail!=null?Math.max(0,SystemClock.elapsedRealtime()-started):0;}
     static void observe(Runnable listener){observers.add(listener);}
     static void unobserve(Runnable listener){observers.remove(listener);}
     private static void changed(){for(Runnable listener:new LinkedHashSet<>(observers))listener.run();}
@@ -56,7 +64,7 @@ public final class BellService extends Service {
         if(current!=null)current.applyVolume();
     }
     static void stopPlayback(){
-        pending=false;
+        pending=false;tail=null;
         if(current!=null)current.finish();
     }
     static void toggle(View v){toggle(v,false);}
@@ -66,7 +74,7 @@ public final class BellService extends Service {
         if(pending){pending=false;return;}
         Context c=v.getContext().getApplicationContext();
         if(!audible(c)){quiet(c);return;}
-        pending=true;
+        tail=null;pending=true;
         try{
             c.startForegroundService(new Intent(c,BellService.class).setAction(PLAY).putExtra("fromHome",fromHome));
             if(prefs(c).getBoolean(HAPTIC,false))v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -111,10 +119,14 @@ public final class BellService extends Service {
             listening=true;
             player=new MediaPlayer();player.setAudioAttributes(attributes);
             player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
-            try(AssetFileDescriptor file=getResources().openRawResourceFd(instrument.sound)){
+            try(AssetFileDescriptor file=getResources().openRawResourceFd(instrument.nextSound())){
                 player.setDataSource(file.getFileDescriptor(),file.getStartOffset(),file.getLength());
             }
-            player.setOnCompletionListener(mp->{if(mp==player)finish();});
+            player.setOnCompletionListener(mp->{
+                if(mp!=player)return;
+                if(!fading&&elapsed()<StillnessView.END)tail=impression;
+                finish();
+            });
             player.setOnErrorListener((mp,what,extra)->{if(mp==player)finish();return true;});
             player.setOnPreparedListener(mp->{
                 if(mp!=player)return;
@@ -123,8 +135,9 @@ public final class BellService extends Service {
                     prepared=true;started=SystemClock.elapsedRealtime();applyVolume();mp.start();
                     if(intent.getBooleanExtra("fromHome",false)&&prefs(this).getBoolean(Impression.ENABLED,true)
                             &&!prefs(this).getBoolean(REDUCE,false)&&android.animation.ValueAnimator.areAnimatorsEnabled()){
-                        impression=Impression.next(prefs(this));changed();
+                        impression=Impression.next(prefs(this));
                     }
+                    changed();
                 }catch(IllegalStateException e){finish();}
             });
             current=this;started=SystemClock.elapsedRealtime();changed();

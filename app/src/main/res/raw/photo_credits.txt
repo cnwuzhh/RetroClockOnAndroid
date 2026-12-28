@@ -1,0 +1,59 @@
+# 刻度静心 · 实物摄影来源与授权
+
+以下均为经 Wikimedia Commons 获取的照片。每件主图、缩略图及预览中对应的照片改编部分均沿用所列原作许可。以作品页为准；保留署名、许可链接及修改说明。原作者与机构未为本应用背书。
+
+统一处理：主体抠图、裁切、调色、添加接触阴影、缩放及 WebP 编码，图像不作测量或文物鉴定依据。原应用背景、线稿及声音不在照片授权范围内。
+
+## 颂钵 · bowl
+
+[Klangschale mit Klöppel](https://commons.wikimedia.org/wiki/File:Klangschale_mit_Kl%C3%B6ppel.jpg) — Simon A. Eugster · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0)
+
+保留钵槌，收边并平衡高光。
+
+## 寺钟 · temple
+
+[Densho](https://commons.wikimedia.org/wiki/File:Densho_MET_203727.jpg) — The Metropolitan Museum of Art · [CC0](https://creativecommons.org/publicdomain/zero/1.0/deed.en)
+
+馆藏黑白照片，暖铜色为后期赋色，非实物原色。
+
+## 铜磬 · chime
+
+[Rin gong at Kiyomizu-dera, Kyoto](https://commons.wikimedia.org/wiki/File:Rin_gong_at_Kiyomizu-dera,_Kyoto.JPG) — MichaelMaggs · [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5)
+
+京都清水寺的钵形磬，取同一器物纹理修补手、槌与字签遮挡。
+
+## 水晶钵 · crystal
+
+[Gefrostete Kristallklangschale by GilaBenz](https://commons.wikimedia.org/wiki/File:Gefrostete_Kristallklangschale_by_GilaBenz.jpg) — Daniela Bennici – Augsburg / DieKlangschale (GilaBenz) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0)
+
+磨砂钵，调整白平衡与暗部；原片可用尺寸 500×478。
+
+## 手碟 · handpan
+
+[Integral hang](https://commons.wikimedia.org/wiki/File:Integral_hang.jpg) — Hangklang · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0)
+
+改为俯视，青灰调色并压低高光。
+
+## 对铃 · pair
+
+[Tingsha from Nepal](https://commons.wikimedia.org/wiki/File:Tingsha_from_Nepal.jpg) — Serg Childed · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)
+
+保留雕花纹饰，修整角度、重绘连接绳。
+
+## 古琴 · qin
+
+[MET DP215184](https://commons.wikimedia.org/wiki/File:MET_DP215184.jpg) — The Metropolitan Museum of Art / Prince Lu · [CC0](https://creativecommons.org/publicdomain/zero/1.0/deed.en)
+
+馆藏古琴，抠图、旋转、提亮琴徽。
+
+## 引磬 · 合成示意 · guide
+
+[Kin](https://commons.wikimedia.org/wiki/File:Kin_MET_DP235641.jpg) — The Metropolitan Museum of Art · [CC0](https://creativecommons.org/publicdomain/zero/1.0/deed.en)
+
+并非整器实拍。引用馆藏 Kin 的钵体，手柄、击子和流苏为绘制示意。
+
+## 教堂钟 · church
+
+[Church bell, St. Petrock’s Church, Exeter](https://commons.wikimedia.org/wiki/File:Church_bell,_St._Petrock%E2%80%99s_Church,_Exeter.jpg) — SpeakingArch · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)
+
+英国埃克塞特 St. Petrock’s Church，移除背景、调色。
