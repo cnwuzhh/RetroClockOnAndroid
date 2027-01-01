@@ -8,7 +8,7 @@ import android.view.View;
 final class StillnessView extends View {
     static final long END=18850;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final RectF landscape=new RectF(),sealRect=new RectF(318,297,342,341);
+    private final RectF landscape=new RectF(),sealRect=new RectF();
     private final RectF square=new RectF(0,0,400,400);
     private Bitmap scene,sharp,soft,seal;
     private Impression choice;
@@ -28,7 +28,9 @@ final class StillnessView extends View {
         if(next==null||BellService.elapsed()>=END){clear();return;}
         if(choice!=next){
             choice=next;
-            sharp=colored(Impression.GLYPHS[next.glyph]);soft=colored(Impression.SOFT[next.glyph]);
+            sharp=colored(next.word.sharp[next.glyph]);soft=colored(next.word.soft[next.glyph]);
+            int x=next.word.sealX,y=next.word.sealY;
+            sealRect.set(x,y,x+24,y+44);
             seal=BitmapFactory.decodeResource(getResources(),R.drawable.jing_seal);
         }
         setContentDescription(BellService.active()?"淡停钟声":"返回静心");
@@ -96,7 +98,7 @@ final class StillnessView extends View {
             paint.setAlpha(Math.round(255*opacity*(1-focus)));if(paint.getAlpha()>0)c.drawBitmap(soft,null,square,paint);
             paint.setAlpha(Math.round(255*opacity*focus));if(paint.getAlpha()>0)c.drawBitmap(sharp,null,square,paint);
             paint.setAlpha(Math.round(255*ease(7100,8600,ms)*(1-ease(13000,15600,ms))));
-            c.rotate(2.58f,318,297);c.drawBitmap(seal,null,sealRect,paint);
+            c.rotate(2.58f,sealRect.left,sealRect.top);c.drawBitmap(seal,null,sealRect,paint);
         }
         c.restoreToCount(save);
     }

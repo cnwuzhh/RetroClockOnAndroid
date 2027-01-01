@@ -6,10 +6,41 @@ import java.util.concurrent.ThreadLocalRandom;
 /** One immutable selection per audible home-page strike, shared across rotation. */
 final class Impression {
     static final String ENABLED="showCalligraphy";
-    static final int[] GLYPHS={R.drawable.jing_0,R.drawable.jing_1,R.drawable.jing_2,
-        R.drawable.jing_3,R.drawable.jing_4,R.drawable.jing_5};
-    static final int[] SOFT={R.drawable.jing_soft_0,R.drawable.jing_soft_1,R.drawable.jing_soft_2,
-        R.drawable.jing_soft_3,R.drawable.jing_soft_4,R.drawable.jing_soft_5};
+    // Persisted bit positions: append new characters, never reorder existing ones.
+    enum Word {
+        JING("靜",318,297,
+            new int[]{R.drawable.jing_0,R.drawable.jing_1,R.drawable.jing_2,R.drawable.jing_3,R.drawable.jing_4,R.drawable.jing_5},
+            new int[]{R.drawable.jing_soft_0,R.drawable.jing_soft_1,R.drawable.jing_soft_2,R.drawable.jing_soft_3,R.drawable.jing_soft_4,R.drawable.jing_soft_5}),
+        DING("定",320,247,
+            new int[]{R.drawable.ding_0,R.drawable.ding_1,R.drawable.ding_2,R.drawable.ding_3,R.drawable.ding_4,R.drawable.ding_5},
+            new int[]{R.drawable.ding_soft_0,R.drawable.ding_soft_1,R.drawable.ding_soft_2,R.drawable.ding_soft_3,R.drawable.ding_soft_4,R.drawable.ding_soft_5}),
+        AN("安",326,244,
+            new int[]{R.drawable.an_0,R.drawable.an_1,R.drawable.an_2,R.drawable.an_3,R.drawable.an_4,R.drawable.an_5},
+            new int[]{R.drawable.an_soft_0,R.drawable.an_soft_1,R.drawable.an_soft_2,R.drawable.an_soft_3,R.drawable.an_soft_4,R.drawable.an_soft_5}),
+        KONG("空",327,218,
+            new int[]{R.drawable.kong_0,R.drawable.kong_1,R.drawable.kong_2,R.drawable.kong_3,R.drawable.kong_4,R.drawable.kong_5},
+            new int[]{R.drawable.kong_soft_0,R.drawable.kong_soft_1,R.drawable.kong_soft_2,R.drawable.kong_soft_3,R.drawable.kong_soft_4,R.drawable.kong_soft_5});
+
+        final String label;
+        final int sealX,sealY;
+        final int[] sharp,soft;
+        Word(String label,int x,int y,int[] sharp,int[] soft){
+            this.label=label;sealX=x;sealY=y;this.sharp=sharp;this.soft=soft;
+        }
+    }
+    static final Word[] WORDS=Word.values();
+    static final int ALL_WORDS=(1<<WORDS.length)-1;
+    private static final String SELECTION="calligraphyWords",WORD_BAG="wordBag";
+    static int selection(SharedPreferences prefs){
+        int mask=prefs.getInt(SELECTION,ALL_WORDS)&ALL_WORDS;
+        return mask==0?ALL_WORDS:mask;
+    }
+    static void select(SharedPreferences prefs,int mask){
+        mask&=ALL_WORDS;
+        if(mask==0||mask==selection(prefs))return;
+        // Start a new round without losing the previous word or the style/color bags.
+        prefs.edit().putInt(SELECTION,mask).remove(WORD_BAG).apply();
+    }
     static final int[][][] PALETTES={
         {
             {0xffdfaf65,0xffffebbe,0xffedbc73,0xffffdea4,0xffdcac65}, // 鎏金
@@ -30,25 +61,28 @@ final class Impression {
             {0xffd3ebff,0xfff6fdff,0xffd8efff,0xffebf8ff,0xffcce7ff}, // 霜蓝
         },
     };
+    final Word word;
     final int scene,glyph,palette;
-    Impression(int scene,int glyph,int palette){
+    Impression(int scene,Word word,int glyph,int palette){
+        this.word=word;
         this.scene=scene;this.glyph=glyph;this.palette=palette;
     }
     static Impression next(SharedPreferences prefs){
         int scene=Math.max(0,Math.min(PALETTES.length-1,prefs.getInt(BellService.SCENE,0)));
         SharedPreferences.Editor edit=prefs.edit();
-        int shape=take(prefs,edit,"glyphBag",GLYPHS.length);
-        int color=take(prefs,edit,"inkBag"+scene,PALETTES[scene].length);
-        edit.apply();return new Impression(scene,shape,color);
+        Word word=WORDS[take(prefs,edit,WORD_BAG,selection(prefs))];
+        int shape=take(prefs,edit,"glyphBag",(1<<word.sharp.length)-1);
+        int color=take(prefs,edit,"inkBag"+scene,(1<<PALETTES[scene].length)-1);
+        edit.apply();return new Impression(scene,word,shape,color);
     }
     // Each set bit is a remaining choice. Exclude the last pick only on a round boundary.
-    private static int take(SharedPreferences prefs,SharedPreferences.Editor edit,String key,int count){
-        int all=(1<<count)-1,remaining=prefs.getInt(key,0)&all;
+    private static int take(SharedPreferences prefs,SharedPreferences.Editor edit,String key,int all){
+        int remaining=prefs.getInt(key,0)&all;
         int choices=remaining;
         if(remaining==0){
             remaining=all;choices=all;
             int previous=prefs.getInt(key+"Last",-1);
-            if(previous>=0&&previous<count)choices&=~(1<<previous);
+            if(previous>=0&&previous<32&&Integer.bitCount(all)>1)choices&=~(1<<previous);
         }
         int skip=ThreadLocalRandom.current().nextInt(Integer.bitCount(choices));
         while(skip-->0)choices&=choices-1;

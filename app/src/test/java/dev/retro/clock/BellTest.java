@@ -162,6 +162,65 @@ public class BellTest {
         }finally{clock.destroy();}
     }
 
+    @Test public void allSelectionsRotateOnlyChosenWords(){
+        SharedPreferences prefs=BellService.prefs(app);
+        assertEquals(15,Impression.selection(prefs));
+        int last=-1;
+        for(int mask=1;mask<=15;mask++){
+            Impression.select(prefs,mask);
+            for(int round=0;round<8;round++){
+                int seen=0;
+                for(int j=0;j<Integer.bitCount(mask);j++){
+                    int word=Impression.next(prefs).word.ordinal();
+                    if(Integer.bitCount(mask)>1)assertNotEquals(last,word);
+                    seen|=1<<word;last=word;
+                }
+                assertEquals(mask,seen);
+            }
+        }
+    }
+    @Test public void oldBagsAndDisabledSettingSurviveWordChanges(){
+        SharedPreferences prefs=BellService.prefs(app);
+        prefs.edit().putInt("glyphBag",4).putInt("inkBag0",8).putBoolean(Impression.ENABLED,false).apply();
+        Impression.select(prefs,8);Impression.select(prefs,0);
+        Impression next=Impression.next(prefs);
+        assertSame(Impression.Word.KONG,next.word);assertEquals(2,next.glyph);assertEquals(3,next.palette);
+        assertFalse(prefs.getBoolean(Impression.ENABLED,true));
+        prefs.edit().putInt("calligraphyWords",32).apply();assertEquals(15,Impression.selection(prefs));
+    }
+    private AlertDialog openWords(MainActivity activity){
+        find(activity.getWindow().getDecorView(),"静心设置").performClick();advance(40);
+        AlertDialog settings=ShadowAlertDialog.getLatestAlertDialog();
+        assertEquals("选字",settings.getButton(AlertDialog.BUTTON_NEGATIVE).getText().toString());
+        settings.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();advance(60);
+        return ShadowAlertDialog.getLatestAlertDialog();
+    }
+    @Test public void wordPickerRequiresSelectionAndHonorsCancel(){
+        MainActivity activity=Robolectric.buildActivity(MainActivity.class).setup().get();
+        AlertDialog picker=openWords(activity);ListView list=picker.getListView();
+        for(int i=0;i<4;i++){
+            assertEquals("靜定安空".substring(i,i+1),list.getItemAtPosition(i));
+            assertTrue(list.isItemChecked(i));list.performItemClick(list.getChildAt(i),i,i);
+        }
+        assertFalse(picker.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        list.performItemClick(list.getChildAt(2),2,2);
+        assertTrue(picker.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).performClick();advance(60);
+        assertEquals(4,Impression.selection(BellService.prefs(app)));
+        picker=openWords(activity);list=picker.getListView();assertEquals(1,list.getCheckedItemCount());
+        assertTrue(list.isItemChecked(2));list.performItemClick(list.getChildAt(0),0,0);
+        picker.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();advance(60);
+        play(true);assertSame(Impression.Word.AN,BellService.impression().word);
+    }
+    @Test public void allWordMasksPackaged(){
+        java.util.Set<Integer> ids=new java.util.HashSet<>();
+        for(Impression.Word word:Impression.WORDS){
+            assertEquals(6,word.sharp.length);assertEquals(6,word.soft.length);
+            for(int[] masks:new int[][]{word.sharp,word.soft})for(int mask:masks){
+                assertTrue(ids.add(mask));assertNotNull(app.getDrawable(mask));
+            }
+        }
+    }
     @Test public void randomRoundsAcrossScenes(){
         SharedPreferences prefs=BellService.prefs(app);
         int last=-1,seen=0;int[] previous={-1,-1,-1},colors=new int[3];

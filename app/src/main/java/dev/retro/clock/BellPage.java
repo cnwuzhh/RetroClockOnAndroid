@@ -112,10 +112,33 @@ final class BellPage extends LinearLayout {
         boolean[] defaults={true,false,false,true};boolean[] chosen=new boolean[keys.length];
         for(int i=0;i<keys.length;i++)chosen[i]=prefs.getBoolean(keys[i],defaults[i]);
         new AlertDialog.Builder(host,ui.dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle("静心设置").setMultiChoiceItems(new String[]{"悬浮钟快捷敲击","敲击时轻震（跟随系统）","减少动效（含书法）","随机书法「静」"},chosen,
+            .setTitle("静心设置").setMultiChoiceItems(new String[]{"悬浮钟快捷敲击","敲击时轻震（跟随系统）","减少动效（含书法）","显示书法"},chosen,
                 (d,i,on)->{prefs.edit().putBoolean(keys[i],on).apply();art.invalidate();})
+            .setNegativeButton("选字",(dialog,which)->chooseWords())
             .setNeutralButton("图片来源",(dialog,which)->credits())
             .setPositiveButton("完成",null).show();
+    }
+    private void chooseWords(){
+        String[] names=new String[Impression.WORDS.length];
+        boolean[] checked=new boolean[names.length];
+        int selected=Impression.selection(prefs);
+        for(int i=0;i<names.length;i++){
+            names[i]=Impression.WORDS[i].label;
+            checked[i]=(selected&(1<<i))!=0;
+        }
+        new AlertDialog.Builder(host,ui.dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("选字 · 单选固定，多选轮换")
+            .setMultiChoiceItems(names,checked,(dialog,i,on)->{
+                checked[i]=on;
+                ((AlertDialog)dialog).getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(wordMask(checked)!=0);
+            })
+            .setNegativeButton("取消",null)
+            .setPositiveButton("完成",(dialog,which)->Impression.select(prefs,wordMask(checked))).show();
+    }
+    private static int wordMask(boolean[] checked){
+        int mask=0;
+        for(int i=0;i<checked.length;i++)if(checked[i])mask|=1<<i;
+        return mask;
     }
     private void credits(){
         StringBuilder text=new StringBuilder();
